@@ -1,0 +1,81 @@
+name: Reporte de error
+description: Informa un problema reproducible en Windows 11.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Gracias por informar el problema. No adjuntes accesos directos o configuraciones que contengan datos personales sin revisarlos.
+  - type: input
+    id: version
+    attributes:
+      label: Versión del widget
+      placeholder: "0.6.0"
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Versión de Windows 11
+      placeholder: "Edición, versión y compilación"
+    validations:
+      required: true
+  - type: input
+    id: display
+    attributes:
+      label: Pantalla y escalado
+      placeholder: "Legion Go S, 1920x1200, 150 %, paisaje"
+    validations:
+      required: true
+  - type: dropdown
+    id: theme
+    attributes:
+      label: Tema
+      options:
+        - Transparente
+        - Fondo de color
+        - No aplica
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Pasos para reproducir
+      placeholder: |
+        1. Abrir...
+        2. Tocar...
+        3. Observar...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Resultado esperado
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Resultado obtenido
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: Configuración relevante
+      description: Pega solo claves necesarias y elimina rutas personales.
+      render: ini
+  - type: textarea
+    id: extra
+    attributes:
+      label: Capturas o información adicional
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Comprobaciones
+      options:
+        - label: Extraje completamente el ZIP antes de ejecutar.
+          required: true
+        - label: Revisé la guía de solución de problemas.
+          required: true

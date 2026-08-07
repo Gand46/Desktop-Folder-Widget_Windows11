@@ -1,0 +1,15 @@
+* text=auto
+*.c text eol=lf
+*.h text eol=lf
+*.md text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.def text eol=crlf
+*.manifest text eol=lf
+*.ini binary
+*.wav binary
+*.ico binary
+*.exe binary
+*.zip binary

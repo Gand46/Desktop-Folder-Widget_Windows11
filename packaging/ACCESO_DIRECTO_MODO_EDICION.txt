@@ -1,0 +1,14 @@
+ACCESO DIRECTO PARA ALTERNAR EL MODO EDICIÓN
+
+Destino recomendado de un acceso directo de Windows:
+
+"C:\Ruta\DesktopFolderWidget.exe" --edit
+
+“Iniciar en” debe apuntar a la carpeta que contiene DesktopFolderWidget.exe.
+
+Al ejecutarlo:
+- si el widget ya está abierto, alterna entre modo normal y modo edición;
+- si no está abierto, lo inicia directamente en modo edición.
+
+Esta vía no mantiene un programa auxiliar residente. También puede usarse
+Alternar_Modo_Edicion.bat cuando el software de asignación acepte archivos BAT.

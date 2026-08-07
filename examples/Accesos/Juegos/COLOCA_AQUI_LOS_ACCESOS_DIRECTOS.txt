@@ -1,0 +1,1 @@
+Copia aquí accesos directos .lnk de juegos. El programa no recorre subcarpetas.

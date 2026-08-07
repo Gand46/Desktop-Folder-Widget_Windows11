@@ -1,0 +1,43 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-2022
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build, verify and package
+        shell: cmd
+        run: call scripts\ci_build.bat
+
+      - name: Validate tag against VERSION
+        shell: cmd
+        run: |
+          set /p PROJECT_VERSION=<VERSION
+          if /I not "%GITHUB_REF_NAME%"=="v%PROJECT_VERSION%" (
+            echo ERROR: tag %GITHUB_REF_NAME% does not match VERSION v%PROJECT_VERSION%.
+            exit /b 1
+          )
+
+      - name: Create GitHub Release
+        shell: cmd
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set /p PROJECT_VERSION=<VERSION
+          gh release create "%GITHUB_REF_NAME%" ^
+            "dist\Desktop-Folder-Widget-v%PROJECT_VERSION%-Windows11-x64.zip" ^
+            "dist\DesktopFolderWidget-v%PROJECT_VERSION%-Windows11-x64.exe" ^
+            "dist\SHA256SUMS.txt" ^
+            --title "Desktop Folder Widget v%PROJECT_VERSION%" ^
+            --notes-file "RELEASE_NOTES.md" ^
+            --verify-tag

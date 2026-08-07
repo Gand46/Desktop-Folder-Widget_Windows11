@@ -1,0 +1,33 @@
+# Build outputs
+/build/
+/dist/
+*.obj
+*.lib
+*.exp
+*.pdb
+*.ilk
+*.map
+
+# Local portable configuration and shortcuts
+/config.ini
+/Accesos/
+/Sonidos/*.wav
+
+# IDE and editor files
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.VC.db
+*.VC.VC.opendb
+
+# OS files
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Temporary files
+*.tmp
+*.bak
+*.log

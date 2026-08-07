@@ -1,0 +1,2 @@
+Copia o mueve a esta carpeta los accesos directos .lnk de tus juegos.
+El widget ignora este archivo TXT y solo muestra archivos .lnk directos.

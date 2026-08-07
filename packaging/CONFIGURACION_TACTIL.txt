@@ -1,0 +1,26 @@
+DESKTOP FOLDER WIDGET v0.6.0 — CONFIGURACIÓN TÁCTIL
+
+La configuración ahora se abre dentro del área útil de la pantalla y nunca usa un tamaño mayor que el monitor disponible.
+
+PÁGINAS
+1. Iconos: tamaño, columnas, separación, textos, forma, color y sombra.
+2. Texto y fondo: fuente, tamaño, tema, color, opacidad y margen transparente.
+3. Uso y sonido: bloqueo, inicio, animación, accesos táctiles y archivo WAV.
+4. Carpetas: agregar, quitar, renombrar y ordenar secciones.
+
+USO TÁCTIL
+- Toca los botones superiores para cambiar de página.
+- Guardar y Cancelar permanecen en la parte inferior.
+- Los botones principales miden 44–48 píxeles lógicos.
+- Los campos y selectores son más altos y la lista de carpetas usa una fuente mayor.
+- La ventana puede maximizarse mediante el botón de la barra de título.
+- También puede redimensionarse arrastrando sus bordes.
+
+AJUSTE AUTOMÁTICO
+- La ventana se centra y limita al monitor donde se encuentra el widget.
+- Respeta la barra de tareas.
+- Recalcula la distribución cuando cambia el DPI, la resolución o la orientación.
+- En formato estrecho, los controles se apilan; en formato ancho, se organizan en columnas.
+
+CONSUMO
+La interfaz de configuración solo existe mientras está abierta. Al cerrarla, sus ventanas y fuentes se liberan. No se añadió un servicio, hilo, temporizador, WebView, .NET ni otro motor gráfico.

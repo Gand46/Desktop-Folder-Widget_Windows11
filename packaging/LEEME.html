@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Desktop Folder Widget v0.6.0</title>
+<style>
+:root{color-scheme:light dark;--bg:#101318;--panel:#181d25;--text:#eef2f7;--muted:#aeb7c3;--accent:#2289e6;--ok:#1c9958;--line:#303846}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 "Segoe UI",Arial,sans-serif}
+main{max-width:980px;margin:auto;padding:36px 22px 64px}h1{font-size:2rem;margin:0 0 8px}h2{margin-top:34px;border-bottom:1px solid var(--line);padding-bottom:8px}h3{margin-top:24px}.lead{color:var(--muted);font-size:1.08rem}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}.badge{display:inline-block;background:var(--accent);color:white;border-radius:999px;padding:3px 10px;font-size:.82rem;font-weight:600}.ok{background:var(--ok)}code,pre{font-family:Consolas,monospace}pre{background:#0b0e12;border:1px solid var(--line);padding:14px;border-radius:10px;overflow:auto}li{margin:.35rem 0}.note{border-left:4px solid var(--accent);padding:10px 14px;background:var(--panel);border-radius:0 10px 10px 0}.small{color:var(--muted);font-size:.92rem}
+@media(prefers-color-scheme:light){:root{--bg:#f3f5f8;--panel:#fff;--text:#171a20;--muted:#5d6672;--line:#d6dce5}pre{background:#eef1f5}}
+</style>
+</head>
+<body><main>
+<span class="badge">Windows 11 x64</span>
+<h1>Desktop Folder Widget v0.6.0</h1>
+<p class="lead">Lanzador nativo, portable y de bajo consumo, con configuración adaptable para la pantalla táctil de una Legion Go S.</p>
+<h2>Configuración que se ajusta a la pantalla</h2>
+<div class="grid">
+<section class="card"><span class="badge ok">Pantalla</span><h3>Sin desbordamiento</h3><p>La ventana se limita al área útil del monitor, respeta la barra de tareas y puede maximizarse o redimensionarse.</p></section>
+<section class="card"><span class="badge ok">4 páginas</span><h3>Menos elementos por vista</h3><p>Los controles se reparten entre <strong>Iconos</strong>, <strong>Texto y fondo</strong>, <strong>Uso y sonido</strong> y <strong>Carpetas</strong>.</p></section>
+<section class="card"><span class="badge ok">Táctil</span><h3>Controles grandes</h3><p>Botones de 44–48 px lógicos, campos de unos 38 px, texto de 11 pt y lista de carpetas más grande.</p></section>
+<section class="card"><span class="badge ok">Adaptable</span><h3>Paisaje y retrato</h3><p>La distribución cambia según el ancho disponible y se recalcula al variar DPI, orientación o resolución.</p></section>
+</div>
+<p class="note">La interfaz de configuración solo existe mientras está abierta. Al cerrarla se destruyen sus ventanas y fuentes, por lo que no añade consumo permanente al widget.</p>
+
+<h2>Modo edición sin teclado</h2>
+<div class="grid">
+<section class="card"><span class="badge">1</span><h3>Botón táctil</h3><p>Toca el lápiz azul situado arriba a la derecha. En modo edición se convierte en una marca verde para salir.</p><p class="small">Botón visible: 40 px lógicos; zona reservada: 48 px lógicos. Sin ventana ni temporizador propio.</p></section>
+<section class="card"><span class="badge">2</span><h3>Pulsación prolongada</h3><p>Mantén pulsado cualquier icono durante unos 700 ms. El modo edición se activa sin abrir el juego.</p><p class="small">El temporizador solo existe durante la pulsación.</p></section>
+<section class="card"><span class="badge">3</span><h3>Bandeja del sistema</h3><p>Un toque o clic izquierdo alterna el modo edición. Un toque secundario o clic derecho abre el menú.</p></section>
+<section class="card"><span class="badge">4</span><h3>Comando externo</h3><p>Ejecuta el BAT incluido o crea un acceso directo con:</p><pre>DesktopFolderWidget.exe --edit</pre></section>
+</div>
+
+<h2>Mover y redimensionar</h2>
+<ol>
+<li>Activa el modo edición por cualquiera de los métodos anteriores.</li>
+<li>Arrastra cualquier parte del widget para moverlo.</li>
+<li>Arrastra la zona azul grande de la esquina inferior derecha para redimensionar.</li>
+<li>Toca la marca verde, vuelve a tocar la bandeja, ejecuta de nuevo <code>--edit</code> o haz doble toque para salir.</li>
+</ol>
+<p class="note">La zona de redimensionamiento mide 52 píxeles lógicos y se adapta al DPI. El modo edición funciona incluso si la posición está bloqueada; al salir, el bloqueo original se conserva.</p>
+
+<h2>Configuración táctil</h2>
+<p>Abre <strong>Configuración → Uso y sonido</strong> para activar o desactivar por separado:</p>
+<ul>
+<li>Botón táctil de edición.</li>
+<li>Mantener pulsado un icono para editar.</li>
+<li>Icono en la bandeja.</li>
+<li>Sonido WAV al abrir una aplicación.</li>
+</ul>
+
+<h2>Consumo de recursos</h2>
+<ul>
+<li>No se añadió sondeo de XInput ni lectura permanente del mando.</li>
+<li>El botón se pinta junto con el resto del widget.</li>
+<li>La pulsación prolongada usa un temporizador temporal de 700 ms, solo mientras el dedo está apoyado.</li>
+<li>La capa de edición se crea únicamente mientras se mueve o redimensiona.</li>
+<li>El comando <code>--edit</code> envía un mensaje a la instancia existente y termina.</li>
+<li>Sin animación y sin sonido, no hay temporizadores visuales ni motor multimedia activo.</li>
+</ul>
+
+<h2>Sonido</h2>
+<p>La aplicación admite WAV mediante <code>PlaySoundW</code>. El paquete incluye <code>Sonidos\Abrir.wav</code>. Se descartó MP3 para evitar cargar un decodificador o un motor multimedia adicional.</p>
+
+<h2>Actualización</h2>
+<ol>
+<li>Cierra la versión anterior.</li>
+<li>Sustituye <code>DesktopFolderWidget.exe</code> o extrae todo el ZIP.</li>
+<li>Conserva <code>config.ini</code>, <code>Accesos</code> y <code>Sonidos</code>.</li>
+<li>Las nuevas opciones se habilitan automáticamente si sus claves no existían.</li>
+</ol>
+
+<h2>Archivos útiles</h2>
+<ul>
+<li><code>Alternar_Modo_Edicion.bat</code>: activa o desactiva edición sin teclado.</li>
+<li><code>ACCESO_DIRECTO_MODO_EDICION.txt</code>: instrucciones para un acceso con argumento.</li>
+<li><code>CONFIGURACION_TACTIL.txt</code>: guía rápida del nuevo menú adaptable.</li>
+<li><code>README.md</code>: documentación completa.</li>
+<li><code>VALIDACION_TECNICA.txt</code>: auditoría de compilación y estructura.</li>
+<li><code>Compilar_x64.bat</code>: compilación sin PowerShell.</li>
+</ul>
+
+<p class="small">La compilación se verificó en el entorno disponible. La interacción táctil final debe comprobarse en Windows 11 y en el dispositivo de destino.</p>
+</main></body></html>

@@ -1,0 +1,31 @@
+name: Build
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-x64:
+    runs-on: windows-2022
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build, verify and package
+        shell: cmd
+        run: call scripts\ci_build.bat
+
+      - name: Upload portable package
+        uses: actions/upload-artifact@v4
+        with:
+          name: Desktop-Folder-Widget-v0.6.0-Windows11-x64
+          path: |
+            dist/Desktop-Folder-Widget-v0.6.0-Windows11-x64.zip
+            dist/DesktopFolderWidget-v0.6.0-Windows11-x64.exe
+            dist/SHA256SUMS.txt
+          if-no-files-found: error

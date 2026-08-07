@@ -1,0 +1,37 @@
+DESKTOP FOLDER WIDGET v0.6.0 — GUÍA RÁPIDA PARA PANTALLA TÁCTIL
+
+MODO EDICIÓN SIN TECLADO
+
+Opción 1 — botón del widget
+1. Toca el círculo azul con lápiz situado arriba a la derecha.
+2. Cuando aparezca el borde azul, arrastra cualquier punto para mover.
+3. Arrastra la zona azul grande de la esquina inferior derecha para redimensionar.
+4. Toca la marca verde para salir.
+
+Opción 2 — pulsación prolongada
+1. Mantén pulsado un icono aproximadamente 700 ms.
+2. El modo edición se activa sin abrir la aplicación.
+3. Usa la marca verde para salir.
+
+Opción 3 — bandeja de Windows
+- Un toque/clic izquierdo alterna el modo edición.
+- Un toque secundario/clic derecho abre el menú del widget.
+
+Opción 4 — acceso externo
+- Ejecuta Alternar_Modo_Edicion.bat.
+- O crea un acceso directo a:
+  "DesktopFolderWidget.exe" --edit
+- Puede asignarse ese acceso a un botón mediante un remapeador compatible.
+
+El atajo Ctrl + Shift + F12 continúa disponible como respaldo.
+
+Las opciones táctiles se activan o desactivan en:
+Configuración → Uso y sonido.
+
+SONIDO DE APERTURA
+1. Abre Configuración.
+2. Activa “Reproducir sonido al abrir una aplicación”.
+3. Selecciona un archivo WAV o usa Sonidos\Abrir.wav.
+4. Pulsa Probar y luego Aceptar.
+
+WAV usa PlaySoundW de Windows, sin decodificador MP3 ni motor multimedia adicional.

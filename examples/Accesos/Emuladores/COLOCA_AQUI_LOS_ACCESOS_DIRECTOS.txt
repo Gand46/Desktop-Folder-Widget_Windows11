@@ -1,0 +1,1 @@
+Copia aquí accesos directos .lnk de emuladores. El programa no recorre subcarpetas.

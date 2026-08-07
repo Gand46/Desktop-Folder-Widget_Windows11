@@ -1,0 +1,8 @@
+SONIDO DE APERTURA
+
+El archivo Abrir.wav es un sonido PCM breve incluido como ejemplo.
+Desde Configuración puedes elegir cualquier archivo .wav local.
+
+Para el menor consumo, usa sonidos cortos (idealmente menos de 2 segundos),
+mono y PCM de 16 bits. El programa no admite MP3 deliberadamente para evitar
+cargar decodificadores o un motor multimedia adicional.

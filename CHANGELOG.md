@@ -1,0 +1,68 @@
+# Historial de cambios
+
+## v0.6.0
+
+- Rediseñada completamente la ventana de configuración para pantallas táctiles y resoluciones reducidas.
+- La ventana se limita al área útil del monitor activo y respeta la barra de tareas.
+- Añadidas cuatro páginas: Iconos, Texto y fondo, Uso y sonido y Carpetas.
+- Añadida distribución adaptable para formatos anchos, estrechos, paisaje y retrato.
+- Añadidos botones de navegación de 46 px y botones Guardar/Cancelar de 48 px lógicos.
+- Aumentados campos, selectores y botones de acciones a aproximadamente 38–44 px lógicos.
+- Añadidas fuentes de interfaz de 11 pt y lista de carpetas de 13 pt, liberadas al cerrar la configuración.
+- Aumentada la altura táctil de las opciones de los desplegables.
+- La ventana ahora puede redimensionarse y maximizarse.
+- Añadida respuesta a cambios de DPI, resolución y orientación mediante WM_DPICHANGED y WM_DISPLAYCHANGE.
+- Los errores de validación cambian automáticamente a la página que contiene el campo incorrecto.
+- Ampliado el cuadro Cambiar nombre con campo de 42 px y botones de 46 px lógicos.
+- Añadidas MonitorFromWindow y GetMonitorInfoW; se conservan las mismas seis DLL permanentes.
+- No se añadieron hilos, servicios, temporizadores ni consumo permanente al cerrar la configuración.
+
+## v0.5.0
+
+- Añadido botón táctil de edición visible en el propio widget.
+- Botón visible de 40 px lógicos dentro de una zona reservada de 48 px lógicos con símbolo azul de lápiz y marca verde para salir.
+- Añadido gesto opcional de mantener pulsado un icono durante 700 ms.
+- El temporizador del gesto solo se crea durante la pulsación y se cancela por movimiento o liberación.
+- Añadido icono opcional en la bandeja del sistema: toque/clic izquierdo alterna edición y toque secundario/clic derecho abre el menú.
+- Restauración automática del icono de bandeja después de reiniciarse Explorer.
+- Añadido argumento `--edit` para alternar el modo de una instancia en ejecución o iniciar directamente en edición.
+- Incluido `Alternar_Modo_Edicion.bat` para accesos directos o asignaciones externas.
+- Ampliada la zona táctil de redimensionamiento en modo edición de 32 a 52 px lógicos.
+- Aumentada la tolerancia al movimiento del dedo antes de cancelar una pulsación.
+- Añadidas opciones independientes `ShowEditButton`, `LongPressEdit` y `ShowTrayIcon`.
+- No se añadió sondeo de XInput ni temporizador permanente de mando.
+- Conservadas todas las funciones gráficas y de sonido de v0.4.0.
+
+## v0.4.0
+
+- Añadido modo edición temporal para el tema completamente transparente.
+- Añadido atajo global `Ctrl + Shift + F12`.
+- Añadido sonido WAV opcional mediante `PlaySoundW` cargado dinámicamente.
+- Añadidos selector de archivo, ruta editable, botón de prueba y sonido de ejemplo.
+- Conservada la corrección SxS y `/manifestuac:no`.
+
+## v0.3.0
+
+- Selector nativo de fuente y tamaño de 6 a 72 puntos.
+- Formas de icono: original, cuadrado redondeado, círculo, hexágono y rombo.
+- Modos de color: original, escala de grises, blanco y negro.
+- Sombra ligera opcional.
+- Selector de color de fondo, opacidad y margen transparente.
+
+## v0.2.1
+
+- Corrección del error SxS “la configuración en paralelo no es correcta”.
+- Prevención de un segundo manifiesto UAC generado por el enlazador.
+
+## v0.2
+
+- Tema transparente.
+- Opción para ocultar nombres de carpetas.
+- Animaciones Pulso, Rebote, Balanceo y Presión.
+- Modo Sin animación.
+
+## v0.1
+
+- Primera versión nativa Win32 x64.
+- Lectura de varias carpetas de accesos `.lnk`.
+- Cuadrícula, iconos personalizados, texto opcional y vigilancia por eventos.

@@ -1,0 +1,35 @@
+name: Solicitud de función
+description: Propón una mejora conservando el enfoque ligero y nativo.
+title: "[Mejora]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problema o necesidad
+      description: Describe el caso de uso, no solo la solución propuesta.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Comportamiento propuesto
+    validations:
+      required: true
+  - type: textarea
+    id: touch
+    attributes:
+      label: Uso táctil
+      description: Explica cómo funcionaría sin teclado en una pantalla pequeña.
+  - type: textarea
+    id: resources
+    attributes:
+      label: Impacto esperado en recursos
+      description: Indica temporizadores, hilos, DLL o memoria adicional que podrían ser necesarios.
+  - type: checkboxes
+    id: constraints
+    attributes:
+      label: Restricciones del proyecto
+      options:
+        - label: La propuesta puede implementarse sin .NET, Electron, WebView ni PowerShell.
+        - label: La propuesta evita sondeo permanente o justifica claramente su necesidad.

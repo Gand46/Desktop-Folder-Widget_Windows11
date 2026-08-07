@@ -1,0 +1,8 @@
+LIBRARY SHELL32.dll
+EXPORTS
+    ShellExecuteW
+    ExtractIconExW
+    SHGetFileInfoW
+    SHCreateDirectoryExW
+    SHBrowseForFolderW
+    SHGetPathFromIDListW
