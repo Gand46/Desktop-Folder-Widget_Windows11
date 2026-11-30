@@ -1280,6 +1280,143 @@ static void release_sound_engine(void) {
     }
 }
 
+static BOOL ensure_xinput_engine(void) {
+    static LPCWSTR libraries[] = {
+        L"xinput1_4.dll", L"xinput1_3.dll", L"xinput9_1_0.dll"
+    };
+    INT index;
+    FARPROC address;
+    if (g_xinputGetState) return TRUE;
+    for (index = 0; index < (INT)(sizeof(libraries) / sizeof(libraries[0])); ++index) {
+        g_xinputModule = LoadLibraryW(libraries[index]);
+        if (!g_xinputModule) continue;
+        address = GetProcAddress(g_xinputModule, "XInputGetState");
+        g_xinputGetState = NULL;
+        memcpy(&g_xinputGetState, &address, sizeof(g_xinputGetState));
+        if (g_xinputGetState) break;
+        FreeLibrary(g_xinputModule);
+        g_xinputModule = NULL;
+    }
+    if (!g_xinputGetState) return FALSE;
+
+    if (!g_user32InputModule) {
+        g_user32InputModule = LoadLibraryW(L"user32.dll");
+        if (g_user32InputModule) {
+            address = GetProcAddress(g_user32InputModule, "GetForegroundWindow");
+            g_getForegroundWindow = NULL;
+            memcpy(&g_getForegroundWindow, &address, sizeof(g_getForegroundWindow));
+            address = GetProcAddress(g_user32InputModule, "GetShellWindow");
+            g_getShellWindow = NULL;
+            memcpy(&g_getShellWindow, &address, sizeof(g_getShellWindow));
+        }
+    }
+    return TRUE;
+}
+
+static void release_xinput_engine(void) {
+    g_xinputGetState = NULL;
+    if (g_xinputModule) {
+        FreeLibrary(g_xinputModule);
+        g_xinputModule = NULL;
+    }
+    g_getForegroundWindow = NULL;
+    g_getShellWindow = NULL;
+    if (g_user32InputModule) {
+        FreeLibrary(g_user32InputModule);
+        g_user32InputModule = NULL;
+    }
+    g_xinputPreviousButtons = 0;
+    g_xinputPreviousDirection = 0;
+    g_xinputNextRepeatTick = 0;
+}
+
+static BOOL coverflow_controller_allowed(void) {
+    HWND foreground;
+    HWND shell;
+    if (!g_widget || !IsWindow(g_widget) || g_editMode ||
+        g_config.viewMode != VIEW_COVERFLOW || !g_config.xinputEnabled) {
+        return FALSE;
+    }
+    if (!g_getForegroundWindow) return TRUE;
+    foreground = g_getForegroundWindow();
+    if (!foreground) return TRUE;
+    if (foreground == g_widget || foreground == g_desktopHost) return TRUE;
+    shell = g_getShellWindow ? g_getShellWindow() : NULL;
+    if (shell && foreground == shell) return TRUE;
+    return FALSE;
+}
+
+static void process_xinput_state(void) {
+    XInputStateLite state;
+    WORD buttons;
+    INT direction = 0;
+    DWORD now;
+    BOOL aPressed;
+    BOOL aWasPressed;
+    if (!coverflow_controller_allowed()) {
+        g_xinputPreviousButtons = 0;
+        g_xinputPreviousDirection = 0;
+        g_xinputNextRepeatTick = 0;
+        return;
+    }
+    if (!ensure_xinput_engine()) return;
+    memset(&state, 0, sizeof(state));
+    if (g_xinputGetState(0, &state) != 0) {
+        g_xinputPreviousButtons = 0;
+        g_xinputPreviousDirection = 0;
+        g_xinputNextRepeatTick = 0;
+        return;
+    }
+
+    buttons = state.Gamepad.wButtons;
+    if ((buttons & XINPUT_GAMEPAD_DPAD_LEFT) ||
+        state.Gamepad.sThumbLX < -XINPUT_THUMB_THRESHOLD) {
+        direction = -1;
+    } else if ((buttons & XINPUT_GAMEPAD_DPAD_RIGHT) ||
+               state.Gamepad.sThumbLX > XINPUT_THUMB_THRESHOLD) {
+        direction = 1;
+    }
+
+    now = GetTickCount();
+    if (direction != g_xinputPreviousDirection) {
+        if (direction != 0) {
+            coverflow_move(direction);
+            g_xinputNextRepeatTick = now + XINPUT_REPEAT_INITIAL_MS;
+        } else {
+            g_xinputNextRepeatTick = 0;
+        }
+    } else if (direction != 0 && g_xinputNextRepeatTick &&
+               (INT)(now - g_xinputNextRepeatTick) >= 0) {
+        coverflow_move(direction);
+        g_xinputNextRepeatTick = now + XINPUT_REPEAT_MS;
+    }
+
+    aPressed = (buttons & XINPUT_GAMEPAD_A) != 0;
+    aWasPressed = (g_xinputPreviousButtons & XINPUT_GAMEPAD_A) != 0;
+    if (aPressed && !aWasPressed) {
+        HitResult selected = coverflow_selected_hit();
+        if (hit_valid(selected)) launch_shortcut(selected);
+    }
+
+    g_xinputPreviousDirection = direction;
+    g_xinputPreviousButtons = buttons;
+}
+
+static void update_xinput_polling(void) {
+    if (!g_controller) return;
+    KillTimer(g_controller, TIMER_XINPUT);
+    g_xinputPreviousButtons = 0;
+    g_xinputPreviousDirection = 0;
+    g_xinputNextRepeatTick = 0;
+    if (g_config.viewMode == VIEW_COVERFLOW && g_config.xinputEnabled) {
+        if (ensure_xinput_engine()) {
+            SetTimer(g_controller, TIMER_XINPUT, XINPUT_POLL_MS, NULL);
+        }
+    } else {
+        release_xinput_engine();
+    }
+}
+
 static HICON generic_application_icon(void) {
     HICON shared = LoadIconW(NULL, IDI_APPLICATION);
     return shared ? CopyIcon(shared) : NULL;
