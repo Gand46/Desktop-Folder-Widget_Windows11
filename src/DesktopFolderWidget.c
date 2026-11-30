@@ -3345,6 +3345,25 @@ static void layout_settings_icons(HWND window, SettingsState* state,
     BOOL wide = width >= scale_px(compactHeight ? 560 : 650, dpi);
     INT currentY = y;
 
+    {
+        INT labelWidth = int_min(scale_px(92, dpi), width / 4);
+        INT comboWidth = int_min(scale_px(220, dpi), int_max(scale_px(140, dpi), width / 3));
+        INT checkX = x + labelWidth + gap + comboWidth + gap;
+        settings_move_control(window, IDC_LBL_VIEW_MODE, x, currentY + labelOffset,
+                              labelWidth, controlHeight);
+        settings_move_control(window, IDC_VIEW_MODE, x + labelWidth + gap, currentY,
+                              comboWidth, scale_px(140, dpi));
+        if (width >= scale_px(520, dpi)) {
+            settings_move_control(window, IDC_XINPUT_ENABLED, checkX, currentY,
+                                  int_max(scale_px(180, dpi), x + width - checkX), rowHeight);
+        } else {
+            settings_move_control(window, IDC_XINPUT_ENABLED, x, currentY + rowHeight + gap,
+                                  width, rowHeight);
+            currentY += rowHeight + gap;
+        }
+        currentY += rowHeight + gap;
+    }
+
     if (wide) {
         INT blockWidth = (width - gap * 2) / 3;
         INT editWidth = scale_px(72, dpi);
@@ -3983,6 +4002,15 @@ static LRESULT CALLBACK SettingsProc(HWND hwnd, UINT message, WPARAM wParam, LPA
                            WS_TABSTOP | BS_AUTORADIOBUTTON | BS_PUSHLIKE,
                            0, 0, 0, 110, 46, IDC_PAGE_FOLDERS, dpi);
 
+            create_control(hwnd, L"STATIC", L"Vista:", SS_LEFT,
+                           0, 0, 0, 90, 36, IDC_LBL_VIEW_MODE, dpi);
+            create_control(hwnd, L"COMBOBOX", L"",
+                           WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST,
+                           0, 0, 0, 230, 120, IDC_VIEW_MODE, dpi);
+            create_control(hwnd, L"BUTTON", L"Habilitar mando XInput en CoverFlow",
+                           WS_TABSTOP | BS_AUTOCHECKBOX,
+                           0, 0, 0, 330, 42, IDC_XINPUT_ENABLED, dpi);
+
             create_control(hwnd, L"STATIC", L"Tamaño (px):", SS_LEFT,
                            0, 0, 0, 160, 36, IDC_LBL_ICON_SIZE, dpi);
             create_control(hwnd, L"EDIT", L"", WS_TABSTOP | ES_AUTOHSCROLL | ES_NUMBER,
@@ -4109,6 +4137,9 @@ static LRESULT CALLBACK SettingsProc(HWND hwnd, UINT message, WPARAM wParam, LPA
             create_control(hwnd, L"BUTTON", L"Cancelar", WS_TABSTOP | BS_PUSHBUTTON,
                            0, 0, 0, 170, 48, IDCANCEL, dpi);
 
+            combo_add(hwnd, IDC_VIEW_MODE, L"Cuadrícula");
+            combo_add(hwnd, IDC_VIEW_MODE, L"CoverFlow");
+
             combo_add(hwnd, IDC_ICON_SHAPE, L"Original");
             combo_add(hwnd, IDC_ICON_SHAPE, L"Cuadrado redondeado");
             combo_add(hwnd, IDC_ICON_SHAPE, L"Círculo");
@@ -4131,6 +4162,8 @@ static LRESULT CALLBACK SettingsProc(HWND hwnd, UINT message, WPARAM wParam, LPA
 
             if (state) {
                 state->activePage = SETTINGS_PAGE_ICONS;
+                combo_set_selection(hwnd, IDC_VIEW_MODE, state->config.viewMode);
+                set_checkbox(hwnd, IDC_XINPUT_ENABLED, state->config.xinputEnabled);
                 set_edit_int(hwnd, IDC_ICON_SIZE, state->config.iconSize);
                 set_edit_int(hwnd, IDC_COLUMNS, state->config.columns);
                 set_edit_int(hwnd, IDC_GAP, state->config.gap);
