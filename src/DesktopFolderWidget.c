@@ -1,11 +1,11 @@
 #include "winlite.h"
 
 /*
-   Desktop Folder Widget v0.6.0
+   Desktop Folder Widget v0.7.0
    Native Win32, x64, no CRT, no .NET, no Rainmeter, no Electron.
-   Adds touch-first edit access for handheld PCs: an optional on-screen edit button,
-   a temporary long-press gesture, an optional tray icon and an external --edit command.
-   No controller polling or permanent animation loop is used.
+   Adds touch-first edit access for handheld PCs plus an optional transparent CoverFlow
+   view with touch navigation and low-frequency XInput support. XInput is polled only
+   while CoverFlow is enabled; no permanent animation loop or heavy UI framework is used.
 */
 
 #define APP_NAME L"Desktop Folder Widget"
@@ -13,6 +13,7 @@
 #define WIDGET_CLASS L"DesktopFolderWidget.Widget.v1"
 #define BACKGROUND_CLASS L"DesktopFolderWidget.Background.v1"
 #define EDIT_OVERLAY_CLASS L"DesktopFolderWidget.EditOverlay.v1"
+#define COVERFLOW_CAPTURE_CLASS L"DesktopFolderWidget.CoverFlowCapture.v1"
 #define SETTINGS_CLASS L"DesktopFolderWidget.Settings.v1"
 #define RENAME_CLASS L"DesktopFolderWidget.Rename.v1"
 #define MUTEX_NAME L"Local\\DesktopFolderWidget.SingleInstance.v1"
@@ -28,8 +29,11 @@
 #define TIMER_REATTACH 2
 #define TIMER_ICON_ANIMATION 3
 #define TIMER_LONG_PRESS 4
+#define TIMER_XINPUT 5
+#define XINPUT_POLL_MS 50
 #define HOTKEY_EDIT_MODE 1
 #define EDIT_OVERLAY_ALPHA 1
+#define COVERFLOW_CAPTURE_ALPHA 1
 #define LONG_PRESS_EDIT_MS 700
 #define EDIT_BUTTON_HIT_LOGICAL 48
 #define EDIT_BUTTON_VISUAL_LOGICAL 40
@@ -48,6 +52,7 @@
 #define MENU_SHOW_EDIT_BUTTON 40009
 #define MENU_LONG_PRESS_EDIT 40010
 #define MENU_SHOW_TRAY_ICON 40011
+#define MENU_COVERFLOW 40012
 #define MENU_EXIT 40099
 
 #define IDC_ICON_SIZE 1001
@@ -86,6 +91,8 @@
 #define IDC_SHOW_EDIT_BUTTON 1040
 #define IDC_LONG_PRESS_EDIT 1041
 #define IDC_SHOW_TRAY_ICON 1042
+#define IDC_VIEW_MODE 1043
+#define IDC_XINPUT_ENABLED 1044
 #define IDC_PAGE_ICONS 1050
 #define IDC_PAGE_TEXT_BACKGROUND 1051
 #define IDC_PAGE_BEHAVIOR 1052
@@ -97,6 +104,7 @@
 #define IDC_LBL_ICON_SHAPE 1103
 #define IDC_LBL_ICON_COLOR 1104
 #define IDC_ICONS_HELP 1105
+#define IDC_LBL_VIEW_MODE 1106
 
 #define IDC_LBL_FONT 1110
 #define IDC_LBL_FONT_SIZE 1111
@@ -157,9 +165,20 @@
 #define ANIMATION_PRESS 4
 #define ANIMATION_MAX ANIMATION_PRESS
 
+#define VIEW_GRID 0
+#define VIEW_COVERFLOW 1
+#define VIEW_MAX VIEW_COVERFLOW
+
 #define SND_ASYNC 0x0001UL
 #define SND_NODEFAULT 0x0002UL
 #define SND_FILENAME 0x00020000UL
+
+#define XINPUT_GAMEPAD_DPAD_LEFT  0x0004
+#define XINPUT_GAMEPAD_DPAD_RIGHT 0x0008
+#define XINPUT_GAMEPAD_A          0x1000
+#define XINPUT_THUMB_THRESHOLD    16000
+#define XINPUT_REPEAT_INITIAL_MS  340
+#define XINPUT_REPEAT_MS          150
 
 #define TRANSPARENT_KEY RGB(1, 2, 3)
 
@@ -197,6 +216,8 @@ typedef struct AppConfig {
     BOOL showEditButton;
     BOOL longPressEdit;
     BOOL showTrayIcon;
+    INT viewMode;
+    BOOL xinputEnabled;
     WCHAR fontName[LF_FACESIZE];
     INT fontSize;
     INT fontWeight;
@@ -242,6 +263,7 @@ typedef enum PointerAction {
     POINTER_NONE = 0,
     POINTER_PRESS_ITEM,
     POINTER_EDIT_BUTTON,
+    POINTER_COVERFLOW_TOUCH,
     POINTER_DRAG_WIDGET,
     POINTER_RESIZE_WIDGET
 } PointerAction;
@@ -289,6 +311,25 @@ typedef struct NotifyIconDataWLite {
 
 typedef char NotifyIconDataWLiteSizeCheck[(sizeof(NotifyIconDataWLite) == 976) ? 1 : -1];
 
+typedef struct XInputGamepadLite {
+    WORD wButtons;
+    BYTE bLeftTrigger;
+    BYTE bRightTrigger;
+    SHORT sThumbLX;
+    SHORT sThumbLY;
+    SHORT sThumbRX;
+    SHORT sThumbRY;
+} XInputGamepadLite;
+
+typedef struct XInputStateLite {
+    DWORD dwPacketNumber;
+    XInputGamepadLite Gamepad;
+} XInputStateLite;
+
+typedef DWORD (WINAPI *XInputGetStateFunction)(DWORD, XInputStateLite*);
+typedef HWND (WINAPI *GetForegroundWindowFunction)(void);
+typedef HWND (WINAPI *GetShellWindowFunction)(void);
+
 static HINSTANCE g_instance;
 /* Forces a base relocation entry so Windows can randomize the x64 image. */
 static HINSTANCE* volatile g_relocationAnchor = &g_instance;
@@ -296,6 +337,7 @@ static HWND g_controller;
 static HWND g_widget;
 static HWND g_background;
 static HWND g_editOverlay;
+static HWND g_coverflowCapture;
 static HWND g_desktopHost;
 static HANDLE g_singleInstance;
 static HANDLE g_watchThread;
@@ -340,6 +382,15 @@ typedef BOOL (WINAPI *ShellNotifyIconWFunction)(DWORD, NotifyIconDataWLite*);
 static HMODULE g_winmmModule;
 static PlaySoundWFunction g_playSoundW;
 static ShellNotifyIconWFunction g_shellNotifyIconW;
+static HMODULE g_xinputModule;
+static XInputGetStateFunction g_xinputGetState;
+static HMODULE g_user32InputModule;
+static GetForegroundWindowFunction g_getForegroundWindow;
+static GetShellWindowFunction g_getShellWindow;
+static WORD g_xinputPreviousButtons;
+static INT g_xinputPreviousDirection;
+static DWORD g_xinputNextRepeatTick;
+static INT g_coverflowIndex;
 
 static PointerAction g_pointerAction;
 static HitResult g_pressedItem;
@@ -367,6 +418,7 @@ static LRESULT CALLBACK ControllerProc(HWND, UINT, WPARAM, LPARAM);
 static LRESULT CALLBACK WidgetProc(HWND, UINT, WPARAM, LPARAM);
 static LRESULT CALLBACK BackgroundProc(HWND, UINT, WPARAM, LPARAM);
 static LRESULT CALLBACK EditOverlayProc(HWND, UINT, WPARAM, LPARAM);
+static LRESULT CALLBACK CoverFlowCaptureProc(HWND, UINT, WPARAM, LPARAM);
 static LRESULT CALLBACK SettingsProc(HWND, UINT, WPARAM, LPARAM);
 static LRESULT CALLBACK RenameProc(HWND, UINT, WPARAM, LPARAM);
 static void stop_icon_animation(void);
@@ -376,6 +428,8 @@ static void update_background_window(void);
 static void sync_background_bounds(HWND hwnd);
 static HWND create_background_window(HWND widget);
 static void sync_edit_overlay_bounds(HWND widget);
+static void sync_coverflow_capture_bounds(HWND widget);
+static void update_coverflow_capture(void);
 static void set_edit_mode(BOOL enabled);
 static void release_sound_engine(void);
 static INT scale_px(INT value, UINT dpi);
@@ -384,6 +438,16 @@ static BOOL point_in_edit_button(HWND hwnd, POINT point);
 static BOOL command_line_has_edit_switch(void);
 static void update_tray_icon(void);
 static void remove_tray_icon(void);
+static void update_xinput_polling(void);
+static void release_xinput_engine(void);
+static BOOL hit_valid(HitResult hit);
+static INT coverflow_total_items(void);
+static HitResult coverflow_hit_from_index(INT flatIndex);
+static HitResult coverflow_selected_hit(void);
+static void coverflow_move(INT delta);
+static void coverflow_control_rects(HWND hwnd, RECT* left, RECT* select, RECT* right);
+static void launch_shortcut(HitResult hit);
+static void show_widget_context_menu(HWND hwnd, POINT screenPoint);
 
 /* CRT-free compiler support. */
 void* memcpy(void* destination, const void* source, SIZE_T count) {
@@ -847,6 +911,8 @@ static void config_defaults(AppConfig* config) {
     config->showEditButton = TRUE;
     config->longPressEdit = TRUE;
     config->showTrayIcon = TRUE;
+    config->viewMode = VIEW_GRID;
+    config->xinputEnabled = TRUE;
     wcopy_to(config->fontName, LF_FACESIZE, L"Segoe UI");
     config->fontSize = 9;
     config->fontWeight = FW_NORMAL;
@@ -889,6 +955,8 @@ static BOOL config_clone(AppConfig* destination, const AppConfig* source) {
     destination->showEditButton = source->showEditButton;
     destination->longPressEdit = source->longPressEdit;
     destination->showTrayIcon = source->showTrayIcon;
+    destination->viewMode = source->viewMode;
+    destination->xinputEnabled = source->xinputEnabled;
     if (!destination->soundFile) {
         config_free(destination);
         return FALSE;
@@ -947,12 +1015,12 @@ static void config_swap_folders(AppConfig* config, INT left, INT right) {
 
 static void create_default_folders(AppConfig* config) {
     WCHAR* accessRoot = path_combine(g_exeDir, L"Accesos");
-    WCHAR* games = path_combine(accessRoot, L"Juegos");
-    WCHAR* emulators = path_combine(accessRoot, L"Emuladores");
+    WCHAR* games = path_combine(accessRoot, L"Games");
+    WCHAR* emulators = path_combine(accessRoot, L"Emulators");
     if (games) SHCreateDirectoryExW(NULL, games, NULL);
     if (emulators) SHCreateDirectoryExW(NULL, emulators, NULL);
-    config_add_folder(config, L"Juegos", L"Accesos\\Juegos");
-    config_add_folder(config, L"Emuladores", L"Accesos\\Emuladores");
+    config_add_folder(config, L"Games", L"Accesos\\Juegos");
+    config_add_folder(config, L"Emulators", L"Accesos\\Emuladores");
     mem_free(accessRoot);
     mem_free(games);
     mem_free(emulators);
@@ -972,6 +1040,8 @@ static void save_config(void) {
     write_ini_int(L"General", L"ShowEditButton", g_config.showEditButton ? 1 : 0);
     write_ini_int(L"General", L"LongPressEdit", g_config.longPressEdit ? 1 : 0);
     write_ini_int(L"General", L"ShowTrayIcon", g_config.showTrayIcon ? 1 : 0);
+    write_ini_int(L"General", L"ViewMode", g_config.viewMode);
+    write_ini_int(L"General", L"XInputEnabled", g_config.xinputEnabled ? 1 : 0);
     WritePrivateProfileStringW(L"General", L"FontName", g_config.fontName, g_iniPath);
     write_ini_int(L"General", L"FontSize", g_config.fontSize);
     write_ini_int(L"General", L"FontWeight", g_config.fontWeight);
@@ -1029,6 +1099,8 @@ static void load_config(void) {
     loaded.showEditButton = GetPrivateProfileIntW(L"General", L"ShowEditButton", 1, g_iniPath) != 0;
     loaded.longPressEdit = GetPrivateProfileIntW(L"General", L"LongPressEdit", 1, g_iniPath) != 0;
     loaded.showTrayIcon = GetPrivateProfileIntW(L"General", L"ShowTrayIcon", 1, g_iniPath) != 0;
+    loaded.viewMode = int_clamp((INT)GetPrivateProfileIntW(L"General", L"ViewMode", VIEW_GRID, g_iniPath), VIEW_GRID, VIEW_MAX);
+    loaded.xinputEnabled = GetPrivateProfileIntW(L"General", L"XInputEnabled", 1, g_iniPath) != 0;
     {
         WCHAR* soundFile = read_ini_string(L"General", L"SoundFile", L"Sonidos\\Abrir.wav");
         WCHAR* trimmedSound = wtrim_dup(soundFile ? soundFile : L"");
@@ -1084,7 +1156,7 @@ static void load_config(void) {
             LPCWSTR finalName = trimmedName;
             if (!trimmedName || !trimmedName[0]) {
                 fallback = path_filename(trimmedPath);
-                finalName = fallback ? fallback : L"Carpeta";
+                finalName = fallback ? fallback : L"Folder";
             }
             config_add_folder(&loaded, finalName, trimmedPath);
             mem_free(fallback);
@@ -1102,7 +1174,7 @@ static BOOL set_start_with_windows(BOOL enabled, BOOL showError) {
                                    0, NULL, 0, KEY_SET_VALUE, NULL, &key, NULL);
     LONG result;
     if (opened != ERROR_SUCCESS) {
-        if (showError) MessageBoxW(g_widget, L"No fue posible abrir la clave de inicio de Windows.", APP_NAME, MB_ICONERROR);
+        if (showError) MessageBoxW(g_widget, L"Windows startup registry key could not be opened.", APP_NAME, MB_ICONERROR);
         return FALSE;
     }
     if (enabled) {
@@ -1126,7 +1198,7 @@ static BOOL set_start_with_windows(BOOL enabled, BOOL showError) {
     }
     RegCloseKey(key);
     if (result != ERROR_SUCCESS && showError) {
-        MessageBoxW(g_widget, L"No fue posible modificar el inicio automático de Windows.", APP_NAME, MB_ICONERROR);
+        MessageBoxW(g_widget, L"Windows startup setting could not be changed.", APP_NAME, MB_ICONERROR);
     }
     return result == ERROR_SUCCESS;
 }
@@ -1138,7 +1210,7 @@ static BOOL validate_sound_file(LPCWSTR configuredPath, HWND owner, BOOL showErr
     if (!resolved || !resolved[0]) {
         mem_free(resolved);
         if (showError) {
-            MessageBoxW(owner, L"Selecciona un archivo WAV para el sonido de apertura.",
+            MessageBoxW(owner, L"Select a WAV file for the launch sound.",
                         APP_NAME, MB_ICONWARNING);
         }
         return FALSE;
@@ -1146,7 +1218,7 @@ static BOOL validate_sound_file(LPCWSTR configuredPath, HWND owner, BOOL showErr
     if (!path_has_wav_extension(resolved)) {
         if (showError) {
             MessageBoxW(owner,
-                        L"Para mantener el menor consumo posible, el sonido debe ser un archivo WAV.",
+                        L"To keep resource usage minimal, the sound must be a WAV file.",
                         APP_NAME, MB_ICONWARNING);
         }
         mem_free(resolved);
@@ -1154,7 +1226,7 @@ static BOOL validate_sound_file(LPCWSTR configuredPath, HWND owner, BOOL showErr
     }
     if (!file_exists(resolved)) {
         if (showError) {
-            MessageBoxW(owner, L"No se encontró el archivo WAV seleccionado.",
+            MessageBoxW(owner, L"The selected WAV file was not found.",
                         APP_NAME, MB_ICONWARNING);
         }
         mem_free(resolved);
@@ -1171,7 +1243,7 @@ static BOOL ensure_sound_engine(HWND owner, BOOL showError) {
     g_winmmModule = LoadLibraryW(L"winmm.dll");
     if (!g_winmmModule) {
         if (showError) {
-            MessageBoxW(owner, L"Windows no pudo cargar el motor nativo de sonido.",
+            MessageBoxW(owner, L"Windows could not load the native sound engine.",
                         APP_NAME, MB_ICONERROR);
         }
         return FALSE;
@@ -1183,7 +1255,7 @@ static BOOL ensure_sound_engine(HWND owner, BOOL showError) {
         FreeLibrary(g_winmmModule);
         g_winmmModule = NULL;
         if (showError) {
-            MessageBoxW(owner, L"Windows no encontró la función nativa PlaySoundW.",
+            MessageBoxW(owner, L"Windows could not find the native PlaySoundW function.",
                         APP_NAME, MB_ICONERROR);
         }
         return FALSE;
@@ -1202,7 +1274,7 @@ static BOOL play_sound_path(LPCWSTR configuredPath, HWND owner, BOOL showError) 
     played = g_playSoundW(resolved, NULL, SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
     mem_free(resolved);
     if (!played && showError) {
-        MessageBoxW(owner, L"Windows no pudo reproducir el archivo WAV.",
+        MessageBoxW(owner, L"Windows could not play the WAV file.",
                     APP_NAME, MB_ICONERROR);
     }
     return played;
@@ -1219,6 +1291,143 @@ static void release_sound_engine(void) {
     if (g_winmmModule) {
         FreeLibrary(g_winmmModule);
         g_winmmModule = NULL;
+    }
+}
+
+static BOOL ensure_xinput_engine(void) {
+    static LPCWSTR libraries[] = {
+        L"xinput1_4.dll", L"xinput1_3.dll", L"xinput9_1_0.dll"
+    };
+    INT index;
+    FARPROC address;
+    if (g_xinputGetState) return TRUE;
+    for (index = 0; index < (INT)(sizeof(libraries) / sizeof(libraries[0])); ++index) {
+        g_xinputModule = LoadLibraryW(libraries[index]);
+        if (!g_xinputModule) continue;
+        address = GetProcAddress(g_xinputModule, "XInputGetState");
+        g_xinputGetState = NULL;
+        memcpy(&g_xinputGetState, &address, sizeof(g_xinputGetState));
+        if (g_xinputGetState) break;
+        FreeLibrary(g_xinputModule);
+        g_xinputModule = NULL;
+    }
+    if (!g_xinputGetState) return FALSE;
+
+    if (!g_user32InputModule) {
+        g_user32InputModule = LoadLibraryW(L"user32.dll");
+        if (g_user32InputModule) {
+            address = GetProcAddress(g_user32InputModule, "GetForegroundWindow");
+            g_getForegroundWindow = NULL;
+            memcpy(&g_getForegroundWindow, &address, sizeof(g_getForegroundWindow));
+            address = GetProcAddress(g_user32InputModule, "GetShellWindow");
+            g_getShellWindow = NULL;
+            memcpy(&g_getShellWindow, &address, sizeof(g_getShellWindow));
+        }
+    }
+    return TRUE;
+}
+
+static void release_xinput_engine(void) {
+    g_xinputGetState = NULL;
+    if (g_xinputModule) {
+        FreeLibrary(g_xinputModule);
+        g_xinputModule = NULL;
+    }
+    g_getForegroundWindow = NULL;
+    g_getShellWindow = NULL;
+    if (g_user32InputModule) {
+        FreeLibrary(g_user32InputModule);
+        g_user32InputModule = NULL;
+    }
+    g_xinputPreviousButtons = 0;
+    g_xinputPreviousDirection = 0;
+    g_xinputNextRepeatTick = 0;
+}
+
+static BOOL coverflow_controller_allowed(void) {
+    HWND foreground;
+    HWND shell;
+    if (!g_widget || !IsWindow(g_widget) || g_editMode ||
+        g_config.viewMode != VIEW_COVERFLOW || !g_config.xinputEnabled) {
+        return FALSE;
+    }
+    if (!g_getForegroundWindow) return TRUE;
+    foreground = g_getForegroundWindow();
+    if (!foreground) return TRUE;
+    if (foreground == g_widget || foreground == g_desktopHost) return TRUE;
+    shell = g_getShellWindow ? g_getShellWindow() : NULL;
+    if (shell && foreground == shell) return TRUE;
+    return FALSE;
+}
+
+static void process_xinput_state(void) {
+    XInputStateLite state;
+    WORD buttons;
+    INT direction = 0;
+    DWORD now;
+    BOOL aPressed;
+    BOOL aWasPressed;
+    if (!coverflow_controller_allowed()) {
+        g_xinputPreviousButtons = 0;
+        g_xinputPreviousDirection = 0;
+        g_xinputNextRepeatTick = 0;
+        return;
+    }
+    if (!ensure_xinput_engine()) return;
+    memset(&state, 0, sizeof(state));
+    if (g_xinputGetState(0, &state) != 0) {
+        g_xinputPreviousButtons = 0;
+        g_xinputPreviousDirection = 0;
+        g_xinputNextRepeatTick = 0;
+        return;
+    }
+
+    buttons = state.Gamepad.wButtons;
+    if ((buttons & XINPUT_GAMEPAD_DPAD_LEFT) ||
+        state.Gamepad.sThumbLX < -XINPUT_THUMB_THRESHOLD) {
+        direction = -1;
+    } else if ((buttons & XINPUT_GAMEPAD_DPAD_RIGHT) ||
+               state.Gamepad.sThumbLX > XINPUT_THUMB_THRESHOLD) {
+        direction = 1;
+    }
+
+    now = GetTickCount();
+    if (direction != g_xinputPreviousDirection) {
+        if (direction != 0) {
+            coverflow_move(direction);
+            g_xinputNextRepeatTick = now + XINPUT_REPEAT_INITIAL_MS;
+        } else {
+            g_xinputNextRepeatTick = 0;
+        }
+    } else if (direction != 0 && g_xinputNextRepeatTick &&
+               (INT)(now - g_xinputNextRepeatTick) >= 0) {
+        coverflow_move(direction);
+        g_xinputNextRepeatTick = now + XINPUT_REPEAT_MS;
+    }
+
+    aPressed = (buttons & XINPUT_GAMEPAD_A) != 0;
+    aWasPressed = (g_xinputPreviousButtons & XINPUT_GAMEPAD_A) != 0;
+    if (aPressed && !aWasPressed) {
+        HitResult selected = coverflow_selected_hit();
+        if (hit_valid(selected)) launch_shortcut(selected);
+    }
+
+    g_xinputPreviousDirection = direction;
+    g_xinputPreviousButtons = buttons;
+}
+
+static void update_xinput_polling(void) {
+    if (!g_controller) return;
+    KillTimer(g_controller, TIMER_XINPUT);
+    g_xinputPreviousButtons = 0;
+    g_xinputPreviousDirection = 0;
+    g_xinputNextRepeatTick = 0;
+    if (g_config.viewMode == VIEW_COVERFLOW && g_config.xinputEnabled) {
+        if (ensure_xinput_engine()) {
+            SetTimer(g_controller, TIMER_XINPUT, XINPUT_POLL_MS, NULL);
+        }
+    } else {
+        release_xinput_engine();
     }
 }
 
@@ -1405,7 +1614,12 @@ static void enumerate_shortcuts(Section* section) {
                 mem_free(item.shortcutPath);
                 continue;
             }
-            item.icon = load_shortcut_icon(item.shortcutPath, g_config.iconSize);
+            {
+                INT requestedIconSize = g_config.viewMode == VIEW_COVERFLOW
+                                      ? int_max(g_config.iconSize, 192)
+                                      : g_config.iconSize;
+                item.icon = load_shortcut_icon(item.shortcutPath, requestedIconSize);
+            }
             if (!section_append_item(section, &item)) {
                 mem_free(item.name);
                 mem_free(item.shortcutPath);
@@ -1517,6 +1731,11 @@ static void reload_items(void) {
             enumerate_shortcuts(&g_sections[index]);
         }
     }
+    {
+        INT total = coverflow_total_items();
+        if (total <= 0) g_coverflowIndex = 0;
+        else g_coverflowIndex = int_clamp(g_coverflowIndex, 0, total - 1);
+    }
     if (g_widget) {
         layout_items(g_widget);
         InvalidateRect(g_widget, NULL, FALSE);
@@ -1607,7 +1826,7 @@ static void fill_tray_icon_data(NotifyIconDataWLite* data) {
     data->uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     data->uCallbackMessage = WM_APP_TRAY;
     data->hIcon = LoadIconW(NULL, IDI_APPLICATION);
-    wcopy_to(data->szTip, 128, L"Desktop Folder Widget — tocar para editar");
+    wcopy_to(data->szTip, 128, L"Desktop Folder Widget — tap to edit");
 }
 
 static void remove_tray_icon(void) {
@@ -1650,6 +1869,69 @@ static void sync_edit_overlay_bounds(HWND widget) {
                  SWP_NOACTIVATE | SWP_SHOWWINDOW);
 }
 
+static void sync_coverflow_capture_bounds(HWND widget) {
+    RECT windowRect;
+    POINT topLeft;
+    HWND parent;
+    INT width;
+    INT height;
+    if (!widget || !g_coverflowCapture || !IsWindow(g_coverflowCapture)) return;
+    if (!GetWindowRect(widget, &windowRect)) return;
+    topLeft.x = windowRect.left;
+    topLeft.y = windowRect.top;
+    parent = GetParent(g_coverflowCapture);
+    if (parent) ScreenToClient(parent, &topLeft);
+    width = int_max(1, windowRect.right - windowRect.left);
+    height = int_max(1, windowRect.bottom - windowRect.top);
+    SetWindowPos(g_coverflowCapture, widget, topLeft.x, topLeft.y, width, height,
+                 SWP_NOACTIVATE | SWP_SHOWWINDOW);
+}
+
+static HWND create_coverflow_capture_window(HWND widget) {
+    HWND parent;
+    DWORD style;
+    RECT windowRect;
+    POINT topLeft;
+    INT width;
+    INT height;
+    HWND capture;
+    if (!widget) return NULL;
+    parent = GetParent(widget);
+    if (!GetWindowRect(widget, &windowRect)) return NULL;
+    topLeft.x = windowRect.left;
+    topLeft.y = windowRect.top;
+    if (parent) ScreenToClient(parent, &topLeft);
+    width = int_max(1, windowRect.right - windowRect.left);
+    height = int_max(1, windowRect.bottom - windowRect.top);
+    style = parent ? (WS_CHILD | WS_CLIPSIBLINGS) : WS_POPUP;
+    capture = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOACTIVATE,
+                              COVERFLOW_CAPTURE_CLASS, L"", style,
+                              topLeft.x, topLeft.y, width, height,
+                              parent, NULL, g_instance, NULL);
+    if (!capture) return NULL;
+    g_coverflowCapture = capture;
+    SetLayeredWindowAttributes(capture, 0, COVERFLOW_CAPTURE_ALPHA, LWA_ALPHA);
+    SetWindowPos(capture, widget, topLeft.x, topLeft.y, width, height,
+                 SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    ShowWindow(capture, SW_SHOWNOACTIVATE);
+    return capture;
+}
+
+static void update_coverflow_capture(void) {
+    BOOL needed = g_config.viewMode == VIEW_COVERFLOW && !g_editMode &&
+                  g_widget && IsWindow(g_widget);
+    if (needed) {
+        if (!g_coverflowCapture || !IsWindow(g_coverflowCapture)) {
+            create_coverflow_capture_window(g_widget);
+        } else {
+            sync_coverflow_capture_bounds(g_widget);
+        }
+    } else if (g_coverflowCapture && IsWindow(g_coverflowCapture)) {
+        DestroyWindow(g_coverflowCapture);
+        g_coverflowCapture = NULL;
+    }
+}
+
 static HWND create_edit_overlay_window(HWND widget) {
     HWND parent;
     DWORD style;
@@ -1686,16 +1968,18 @@ static void set_edit_mode(BOOL enabled) {
         g_editMode = FALSE;
         if (g_editOverlay && IsWindow(g_editOverlay)) DestroyWindow(g_editOverlay);
         g_editOverlay = NULL;
+        update_coverflow_capture();
         if (g_widget && IsWindow(g_widget)) InvalidateRect(g_widget, NULL, FALSE);
         return;
     }
     g_editMode = TRUE;
+    update_coverflow_capture();
     if (!g_widget || !IsWindow(g_widget)) return;
     if ((!g_editOverlay || !IsWindow(g_editOverlay)) &&
         !create_edit_overlay_window(g_widget)) {
         g_editMode = FALSE;
         MessageBoxW(g_widget,
-                    L"No fue posible activar el modo edición. El widget sigue funcionando normalmente.",
+                    L"Edit mode could not be enabled. The widget is still working normally.",
                     APP_NAME, MB_ICONERROR);
     }
     if (g_widget && IsWindow(g_widget)) InvalidateRect(g_widget, NULL, FALSE);
@@ -1705,7 +1989,8 @@ static void update_background_window(void) {
     BYTE alpha;
     BOOL visible;
     if (!g_background || !IsWindow(g_background)) return;
-    visible = g_config.theme == THEME_CUSTOM && g_config.backgroundOpacity > 0;
+    visible = g_config.viewMode != VIEW_COVERFLOW &&
+              g_config.theme == THEME_CUSTOM && g_config.backgroundOpacity > 0;
     alpha = (BYTE)int_clamp((g_config.backgroundOpacity * 255 + 50) / 100, 0, 255);
     SetLayeredWindowAttributes(g_background, 0, alpha, LWA_ALPHA);
     apply_background_region(g_background);
@@ -1729,13 +2014,15 @@ static void apply_widget_theme(HWND hwnd) {
     }
     SetLayeredWindowAttributes(hwnd, TRANSPARENT_KEY, 255, LWA_COLORKEY);
     SetWindowRgn(hwnd, NULL, TRUE);
-    if (g_config.theme == THEME_CUSTOM && g_config.backgroundOpacity > 0) {
+    if (g_config.viewMode != VIEW_COVERFLOW &&
+        g_config.theme == THEME_CUSTOM && g_config.backgroundOpacity > 0) {
         if (!g_background || !IsWindow(g_background)) create_background_window(hwnd);
         else update_background_window();
     } else if (g_background && IsWindow(g_background)) {
         DestroyWindow(g_background);
     }
     sync_edit_overlay_bounds(hwnd);
+    update_coverflow_capture();
     InvalidateRect(hwnd, NULL, FALSE);
 }
 
@@ -1983,7 +2270,7 @@ static BOOL prepare_styled_icon(HICON icon, INT size) {
 
 static void draw_styled_icon(HDC target, HICON icon, INT x, INT y, INT drawSize) {
     BLENDFUNCTION blend;
-    INT baseSize = g_config.iconSize;
+    INT baseSize = int_max(g_config.iconSize, int_min(drawSize, 256));
     if (!target || !icon || drawSize <= 0) return;
     if (g_config.iconShape == ICON_SHAPE_ORIGINAL &&
         g_config.iconColorMode == ICON_COLOR_NORMAL &&
@@ -2156,8 +2443,8 @@ static void draw_edit_mode_frame(HDC target, INT width, INT height) {
         labelRect.left += scale_px(9, dpi);
         labelRect.right -= scale_px(8, dpi);
         message = g_config.showEditButton
-                  ? L"MODO EDICIÓN · arrastra para mover · usa la esquina inferior derecha para redimensionar · toca ✓ para salir"
-                  : L"MODO EDICIÓN · arrastra para mover · usa la esquina inferior derecha para redimensionar · doble toque para salir";
+                  ? L"EDIT MODE · drag to move · use the bottom-right corner to resize · tap ✓ to exit"
+                  : L"EDIT MODE · drag to move · use the bottom-right corner to resize · double tap to exit";
         DrawTextW(target, message, -1, &labelRect,
                   DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
         SelectObject(target, previous);
@@ -2180,6 +2467,131 @@ static void draw_edit_mode_frame(HDC target, INT width, INT height) {
     DeleteObject(accentBrush);
 }
 
+static void draw_coverflow_controls(HDC target, HWND hwnd,
+                                    COLORREF label, COLORREF shadow) {
+    RECT left;
+    RECT select;
+    RECT right;
+    RECT text;
+    RECT* rects[3] = { &left, &select, &right };
+    LPCWSTR glyphs[3] = { L"\u25C0", L"A", L"\u25B6" };
+    INT index;
+    UINT dpi = hwnd ? GetDpiForWindow(hwnd) : 96;
+    HPEN pen = CreatePen(PS_SOLID, int_max(1, scale_px(1, dpi)), RGB(235, 238, 242));
+    HBRUSH brush = CreateSolidBrush(RGB(36, 39, 44));
+    HGDIOBJ previousPen;
+    HGDIOBJ previousBrush;
+    HGDIOBJ previousFont;
+    coverflow_control_rects(hwnd, &left, &select, &right);
+    previousPen = SelectObject(target, pen);
+    previousBrush = SelectObject(target, brush);
+    previousFont = SelectObject(target, g_headerFont);
+    for (index = 0; index < 3; ++index) {
+        RECT* area = rects[index];
+        Ellipse(target, area->left, area->top, area->right, area->bottom);
+        text = *area;
+        draw_text_shadowed(target, glyphs[index], &text,
+                           DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+                           label, shadow);
+    }
+    SelectObject(target, previousFont);
+    SelectObject(target, previousBrush);
+    SelectObject(target, previousPen);
+    DeleteObject(brush);
+    DeleteObject(pen);
+}
+
+static void draw_coverflow(HDC target, INT width, INT height,
+                           COLORREF heading, COLORREF label,
+                           COLORREF muted, COLORREF shadow) {
+    INT total = coverflow_total_items();
+    INT centerSize;
+    INT centerX;
+    INT top;
+    INT slot;
+    HitResult selected;
+    RECT titleRect;
+    RECT folderRect;
+    HGDIOBJ previousFont;
+    UINT dpi = g_widget ? GetDpiForWindow(g_widget) : 96;
+    if (total <= 0) {
+        RECT title = {18, 24, width - 18, 24 + g_headerAreaHeight};
+        RECT message = {24, 32 + g_headerAreaHeight, width - 24, height - 24};
+        previousFont = SelectObject(target, g_headerFont);
+        draw_text_shadowed(target, L"Desktop Folder Widget", &title,
+                           DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+                           heading, shadow);
+        SelectObject(target, g_labelFont);
+        draw_text_shadowed(target,
+                           L"Add .lnk shortcuts from Settings to use CoverFlow.",
+                           &message, DT_CENTER | DT_WORDBREAK | DT_NOPREFIX, muted, shadow);
+        SelectObject(target, previousFont);
+        draw_coverflow_controls(target, g_widget, label, shadow);
+        return;
+    }
+
+    g_coverflowIndex = int_clamp(g_coverflowIndex, 0, total - 1);
+    selected = coverflow_selected_hit();
+    centerSize = int_min(int_max(scale_px(110, dpi), width * 36 / 100),
+                         int_max(scale_px(72, dpi), height * 46 / 100));
+    centerSize = int_min(centerSize, scale_px(230, dpi));
+    centerX = width / 2;
+    top = int_max(scale_px(18, dpi),
+                  (height - centerSize - scale_px(128, dpi)) / 2);
+
+    for (slot = -2; slot <= 2; ++slot) {
+        INT flat = g_coverflowIndex + slot;
+        HitResult hit;
+        INT size;
+        INT x;
+        INT y;
+        INT direction;
+        if (flat < 0 || flat >= total || slot == 0) continue;
+        hit = coverflow_hit_from_index(flat);
+        if (!hit_valid(hit)) continue;
+        direction = slot < 0 ? -1 : 1;
+        size = slot == -1 || slot == 1 ? centerSize * 68 / 100 : centerSize * 48 / 100;
+        x = centerX + direction * (centerSize * (slot == -1 || slot == 1 ? 72 : 105) / 100)
+            - size / 2;
+        y = top + (centerSize - size) / 2 + int_abs(slot) * scale_px(8, dpi);
+        if (g_sections[hit.section].items[hit.item].icon) {
+            draw_styled_icon(target, g_sections[hit.section].items[hit.item].icon,
+                             x, y, size);
+        }
+    }
+
+    if (hit_valid(selected)) {
+        LauncherItem* item = &g_sections[selected.section].items[selected.item];
+        INT x = centerX - centerSize / 2;
+        INT y = top;
+        if (item->icon) draw_styled_icon(target, item->icon, x, y, centerSize);
+
+        folderRect.left = scale_px(20, dpi);
+        folderRect.right = width - scale_px(20, dpi);
+        folderRect.top = y + centerSize + scale_px(8, dpi);
+        folderRect.bottom = folderRect.top + g_labelAreaHeight + scale_px(6, dpi);
+        titleRect = folderRect;
+        titleRect.top = folderRect.bottom;
+        titleRect.bottom = titleRect.top + g_headerAreaHeight + scale_px(10, dpi);
+
+        previousFont = SelectObject(target, g_labelFont);
+        if (g_config.showFolderNames && g_sections[selected.section].folder) {
+            draw_text_shadowed(target, g_sections[selected.section].folder->name, &folderRect,
+                               DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+                               muted, shadow);
+        }
+        if (g_config.showText) {
+            SelectObject(target, g_headerFont);
+            draw_text_shadowed(target, item->name, &titleRect,
+                               DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+                               heading, shadow);
+        }
+        SelectObject(target, previousFont);
+    }
+
+    draw_coverflow_controls(target, g_widget, label, shadow);
+}
+
 static void draw_widget(HDC target, INT width, INT height) {
     COLORREF heading;
     COLORREF label;
@@ -2199,6 +2611,12 @@ static void draw_widget(HDC target, INT width, INT height) {
     DeleteObject(transparentBrush);
     SetBkMode(target, TRANSPARENT);
 
+    if (g_config.viewMode == VIEW_COVERFLOW && !g_editMode) {
+        draw_coverflow(target, width, height, heading, label, muted, shadow);
+        draw_touch_edit_button(target, g_widget);
+        return;
+    }
+
     if (g_sectionCount == 0) {
         HGDIOBJ previous = SelectObject(target, g_headerFont);
         RECT title = {18, 24, width - 18, 24 + g_headerAreaHeight};
@@ -2208,7 +2626,7 @@ static void draw_widget(HDC target, INT width, INT height) {
                            heading, shadow);
         SelectObject(target, g_labelFont);
         draw_text_shadowed(target,
-                           L"Clic derecho → Configuración para agregar carpetas de accesos directos .lnk.",
+                           L"Right-click → Settings to add folders containing .lnk shortcuts.",
                            &message, DT_CENTER | DT_WORDBREAK | DT_NOPREFIX, muted, shadow);
         SelectObject(target, previous);
     }
@@ -2232,7 +2650,7 @@ static void draw_widget(HDC target, INT width, INT height) {
             RECT emptyRect = {panelRect.left + 12, panelRect.top + headerHeight + 8,
                               panelRect.right - 12, panelRect.bottom - 8};
             SelectObject(target, g_labelFont);
-            draw_text_shadowed(target, L"Carpeta vacía — agrega accesos directos .lnk", &emptyRect,
+            draw_text_shadowed(target, L"Empty folder — add .lnk shortcuts", &emptyRect,
                                DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
                                muted, shadow);
         } else {
@@ -2529,6 +2947,119 @@ static BOOL point_in_resize_grip(HWND hwnd, POINT point) {
     return point.x >= client.right - grip && point.y >= client.bottom - grip;
 }
 
+static INT coverflow_total_items(void) {
+    INT sectionIndex;
+    INT total = 0;
+    for (sectionIndex = 0; sectionIndex < g_sectionCount; ++sectionIndex) {
+        total += g_sections[sectionIndex].itemCount;
+    }
+    return total;
+}
+
+static HitResult coverflow_hit_from_index(INT flatIndex) {
+    INT sectionIndex;
+    HitResult hit = invalid_hit();
+    if (flatIndex < 0) return hit;
+    for (sectionIndex = 0; sectionIndex < g_sectionCount; ++sectionIndex) {
+        INT count = g_sections[sectionIndex].itemCount;
+        if (flatIndex < count) {
+            hit.section = sectionIndex;
+            hit.item = flatIndex;
+            return hit;
+        }
+        flatIndex -= count;
+    }
+    return hit;
+}
+
+static HitResult coverflow_selected_hit(void) {
+    INT total = coverflow_total_items();
+    if (total <= 0) return invalid_hit();
+    g_coverflowIndex = int_clamp(g_coverflowIndex, 0, total - 1);
+    return coverflow_hit_from_index(g_coverflowIndex);
+}
+
+static void coverflow_move(INT delta) {
+    INT total = coverflow_total_items();
+    if (total <= 0 || delta == 0) return;
+    g_coverflowIndex += delta;
+    while (g_coverflowIndex < 0) g_coverflowIndex += total;
+    while (g_coverflowIndex >= total) g_coverflowIndex -= total;
+    if (g_widget) InvalidateRect(g_widget, NULL, FALSE);
+}
+
+static void coverflow_control_rects(HWND hwnd, RECT* left, RECT* select, RECT* right) {
+    RECT client;
+    UINT dpi;
+    INT size;
+    INT gap;
+    INT totalWidth;
+    INT x;
+    INT y;
+    if (!hwnd || !GetClientRect(hwnd, &client)) return;
+    dpi = GetDpiForWindow(hwnd);
+    if (!dpi) dpi = 96;
+    size = scale_px(54, dpi);
+    gap = scale_px(18, dpi);
+    totalWidth = size * 3 + gap * 2;
+    x = (client.right - client.left - totalWidth) / 2;
+    y = int_max(client.top + scale_px(4, dpi), client.bottom - size - scale_px(12, dpi));
+    if (left) {
+        left->left = x; left->top = y; left->right = x + size; left->bottom = y + size;
+    }
+    x += size + gap;
+    if (select) {
+        select->left = x; select->top = y; select->right = x + size; select->bottom = y + size;
+    }
+    x += size + gap;
+    if (right) {
+        right->left = x; right->top = y; right->right = x + size; right->bottom = y + size;
+    }
+}
+
+static INT coverflow_touch_command(HWND hwnd, POINT point) {
+    RECT left;
+    RECT select;
+    RECT right;
+    coverflow_control_rects(hwnd, &left, &select, &right);
+    if (point_in_rect(&left, point)) return -1;
+    if (point_in_rect(&right, point)) return 1;
+    if (point_in_rect(&select, point)) return 2;
+    {
+        RECT client;
+        INT third;
+        if (!GetClientRect(hwnd, &client)) return 0;
+        third = int_max(1, (client.right - client.left) / 3);
+        if (point.x < client.left + third) return -1;
+        if (point.x >= client.right - third) return 1;
+    }
+    return 2;
+}
+
+static void complete_coverflow_touch(HWND hwnd, POINT clientPoint) {
+    POINT cursorScreen;
+    INT dx = 0;
+    INT swipeThreshold;
+    INT command;
+    HitResult selected;
+    if (!hwnd) hwnd = g_widget;
+    swipeThreshold = scale_px(34, hwnd ? GetDpiForWindow(hwnd) : 96);
+    if (GetCursorPos(&cursorScreen)) dx = cursorScreen.x - g_pointerStartScreen.x;
+    if (int_abs(dx) >= swipeThreshold) {
+        coverflow_move(dx < 0 ? 1 : -1);
+        return;
+    }
+    command = coverflow_touch_command(g_widget ? g_widget : hwnd, clientPoint);
+    if (command == -1) {
+        coverflow_move(-1);
+    } else if (command == 1) {
+        coverflow_move(1);
+    } else if (command == 2) {
+        selected = coverflow_selected_hit();
+        if (hit_valid(selected)) launch_shortcut(selected);
+    }
+}
+
 static void stop_icon_animation(void) {
     if (g_widget) KillTimer(g_widget, TIMER_ICON_ANIMATION);
     g_animationActive = FALSE;
@@ -2538,7 +3069,8 @@ static void stop_icon_animation(void) {
 }
 
 static void start_icon_animation(HitResult hit) {
-    if (!g_widget || g_config.animation == ANIMATION_NONE || !hit_valid(hit)) return;
+    if (!g_widget || g_config.viewMode == VIEW_COVERFLOW ||
+        g_config.animation == ANIMATION_NONE || !hit_valid(hit)) return;
     if (g_animationActive) invalidate_animation_area(g_widget);
     stop_icon_animation();
     g_animationActive = TRUE;
@@ -2556,7 +3088,7 @@ static void launch_shortcut(HitResult hit) {
                            g_sections[hit.section].items[hit.item].shortcutPath,
                            NULL, NULL, SW_SHOWNORMAL);
     if ((INT_PTR)result <= 32) {
-        MessageBoxW(g_widget, L"Windows no pudo abrir este acceso directo.", APP_NAME, MB_ICONERROR);
+        MessageBoxW(g_widget, L"Windows could not open this shortcut.", APP_NAME, MB_ICONERROR);
     } else {
         play_configured_sound();
         start_icon_animation(hit);
@@ -2581,6 +3113,7 @@ static void apply_configuration(AppConfig* incoming, BOOL updateWatcher) {
     }
     save_config();
     update_tray_icon();
+    update_xinput_polling();
     if (g_widget && IsWindow(g_widget)) {
         recreate_fonts(g_widget);
         SetWindowPos(g_widget, HWND_TOP, g_config.x, g_config.y, g_config.width, g_config.height,
@@ -2602,7 +3135,7 @@ static WCHAR* pick_folder(HWND owner) {
     memset(displayName, 0, sizeof(displayName));
     info.hwndOwner = owner;
     info.pszDisplayName = displayName;
-    info.lpszTitle = L"Selecciona una carpeta que contenga accesos directos .lnk";
+    info.lpszTitle = L"Select a folder containing .lnk shortcuts";
     info.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE | BIF_EDITBOX;
     item = SHBrowseForFolderW(&info);
     if (!item) return NULL;
@@ -2630,7 +3163,7 @@ static WCHAR* pick_wav_file(HWND owner, LPCWSTR currentPath) {
     WCHAR* resolvedCurrent;
     module = LoadLibraryW(L"comdlg32.dll");
     if (!module) {
-        MessageBoxW(owner, L"Windows no pudo cargar el selector de archivos.",
+        MessageBoxW(owner, L"Windows could not load the file picker.",
                     APP_NAME, MB_ICONERROR);
         return NULL;
     }
@@ -2639,7 +3172,7 @@ static WCHAR* pick_wav_file(HWND owner, LPCWSTR currentPath) {
     memcpy(&getOpenFileName, &address, sizeof(getOpenFileName));
     if (!getOpenFileName) {
         FreeLibrary(module);
-        MessageBoxW(owner, L"Windows no pudo abrir el selector de archivos.",
+        MessageBoxW(owner, L"Windows could not open the file picker.",
                     APP_NAME, MB_ICONERROR);
         return NULL;
     }
@@ -2656,12 +3189,12 @@ static WCHAR* pick_wav_file(HWND owner, LPCWSTR currentPath) {
     memset(&dialog, 0, sizeof(dialog));
     dialog.lStructSize = sizeof(dialog);
     dialog.hwndOwner = owner;
-    dialog.lpstrFilter = L"Sonidos WAV (*.wav)\0*.wav\0Todos los archivos (*.*)\0*.*\0\0";
+    dialog.lpstrFilter = L"WAV Sounds (*.wav)\0*.wav\0All Files (*.*)\0*.*\0\0";
     dialog.nFilterIndex = 1;
     dialog.lpstrFile = buffer;
     dialog.nMaxFile = MAX_PATH_CHARS;
     dialog.lpstrInitialDir = g_exeDir;
-    dialog.lpstrTitle = L"Selecciona el sonido de apertura";
+    dialog.lpstrTitle = L"Select launch sound";
     dialog.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST |
                    OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
     dialog.lpstrDefExt = L"wav";
@@ -2827,7 +3360,7 @@ static BOOL show_rename_dialog(HWND owner, LPCWSTR initialName, WCHAR** resultNa
     g_renameDone = FALSE;
     if (owner) EnableWindow(owner, FALSE);
     g_renameWindow = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT,
-                                     RENAME_CLASS, L"Nombre de la sección",
+                                     RENAME_CLASS, L"Section Name",
                                      WS_POPUP | WS_CAPTION | WS_SYSMENU,
                                      x, y, width, height,
                                      owner, NULL, g_instance, &state);
@@ -2877,14 +3410,14 @@ static LRESULT CALLBACK RenameProc(HWND hwnd, UINT message, WPARAM wParam, LPARA
         case WM_CREATE: {
             HWND edit;
             dpi = GetDpiForWindow(hwnd);
-            create_control(hwnd, L"STATIC", L"Nombre de la sección:", SS_LEFT,
+            create_control(hwnd, L"STATIC", L"Section name:", SS_LEFT,
                            0, 18, 18, 260, 28, 0, dpi);
             edit = create_control(hwnd, L"EDIT", g_renameState ? g_renameState->initial : L"",
                                   WS_TABSTOP | ES_AUTOHSCROLL, WS_EX_CLIENTEDGE,
                                   18, 48, 394, 42, IDC_RENAME_EDIT, dpi);
-            create_control(hwnd, L"BUTTON", L"Aceptar", WS_TABSTOP | BS_DEFPUSHBUTTON,
+            create_control(hwnd, L"BUTTON", L"OK", WS_TABSTOP | BS_DEFPUSHBUTTON,
                            0, 18, 108, 190, 46, IDOK, dpi);
-            create_control(hwnd, L"BUTTON", L"Cancelar", WS_TABSTOP | BS_PUSHBUTTON,
+            create_control(hwnd, L"BUTTON", L"Cancel", WS_TABSTOP | BS_PUSHBUTTON,
                            0, 222, 108, 190, 46, IDCANCEL, dpi);
             if (edit) {
                 SetFocus(edit);
@@ -2904,7 +3437,7 @@ static LRESULT CALLBACK RenameProc(HWND hwnd, UINT message, WPARAM wParam, LPARA
                 mem_free(buffer);
                 if (!trimmed || !trimmed[0]) {
                     mem_free(trimmed);
-                    MessageBoxW(hwnd, L"El nombre no puede estar vacío.", APP_NAME, MB_ICONWARNING);
+                    MessageBoxW(hwnd, L"The name cannot be empty.", APP_NAME, MB_ICONWARNING);
                     if (edit) SetFocus(edit);
                     return 0;
                 }
@@ -2965,9 +3498,9 @@ static void update_font_summary(HWND window, SettingsState* state) {
     WCHAR* text;
     if (!summary || !state) return;
     face = state->config.fontName[0] ? state->config.fontName : L"Segoe UI";
-    if (state->config.fontWeight >= FW_SEMIBOLD && state->config.fontItalic) style = L"Negrita cursiva";
-    else if (state->config.fontWeight >= FW_SEMIBOLD) style = L"Negrita";
-    else if (state->config.fontItalic) style = L"Cursiva";
+    if (state->config.fontWeight >= FW_SEMIBOLD && state->config.fontItalic) style = L"Bold Italic";
+    else if (state->config.fontWeight >= FW_SEMIBOLD) style = L"Bold";
+    else if (state->config.fontItalic) style = L"Italic";
     else style = L"Normal";
     text = wconcat3(face, L" — ", style);
     SetWindowTextW(summary, text ? text : face);
@@ -3012,7 +3545,7 @@ static BOOL choose_color_value(HWND owner, COLORREF* value) {
     if (!value) return FALSE;
     module = LoadLibraryW(L"comdlg32.dll");
     if (!module) {
-        MessageBoxW(owner, L"Windows no pudo cargar el selector de color.", APP_NAME, MB_ICONERROR);
+        MessageBoxW(owner, L"Windows could not load the color picker.", APP_NAME, MB_ICONERROR);
         return FALSE;
     }
     {
@@ -3022,7 +3555,7 @@ static BOOL choose_color_value(HWND owner, COLORREF* value) {
     }
     if (!chooseColor) {
         FreeLibrary(module);
-        MessageBoxW(owner, L"Windows no pudo abrir el selector de color.", APP_NAME, MB_ICONERROR);
+        MessageBoxW(owner, L"Windows could not open the color picker.", APP_NAME, MB_ICONERROR);
         return FALSE;
     }
     memset(&dialog, 0, sizeof(dialog));
@@ -3049,7 +3582,7 @@ static BOOL choose_font_value(HWND owner, AppConfig* config) {
     if (!config) return FALSE;
     module = LoadLibraryW(L"comdlg32.dll");
     if (!module) {
-        MessageBoxW(owner, L"Windows no pudo cargar el selector de fuentes.", APP_NAME, MB_ICONERROR);
+        MessageBoxW(owner, L"Windows could not load the font picker.", APP_NAME, MB_ICONERROR);
         return FALSE;
     }
     {
@@ -3059,7 +3592,7 @@ static BOOL choose_font_value(HWND owner, AppConfig* config) {
     }
     if (!chooseFont) {
         FreeLibrary(module);
-        MessageBoxW(owner, L"Windows no pudo abrir el selector de fuentes.", APP_NAME, MB_ICONERROR);
+        MessageBoxW(owner, L"Windows could not open the font picker.", APP_NAME, MB_ICONERROR);
         return FALSE;
     }
     dpi = owner ? GetDpiForWindow(owner) : GetDpiForSystem();
@@ -3113,6 +3646,9 @@ static INT settings_control_page(INT id) {
         case IDC_ICON_COLOR_MODE:
         case IDC_ICON_SHADOW:
         case IDC_ICONS_HELP:
+        case IDC_LBL_VIEW_MODE:
+        case IDC_VIEW_MODE:
+        case IDC_XINPUT_ENABLED:
             return SETTINGS_PAGE_ICONS;
 
         case IDC_LBL_FONT:
@@ -3214,7 +3750,7 @@ static void settings_rebuild_fonts(HWND window, SettingsState* state) {
 }
 
 static void settings_apply_touch_metrics(HWND window, SettingsState* state) {
-    INT comboIds[] = { IDC_ICON_SHAPE, IDC_ICON_COLOR_MODE, IDC_THEME, IDC_ANIMATION };
+    INT comboIds[] = { IDC_ICON_SHAPE, IDC_ICON_COLOR_MODE, IDC_THEME, IDC_ANIMATION, IDC_VIEW_MODE };
     INT index;
     UINT dpi = state && state->dpi ? state->dpi : GetDpiForWindow(window);
     HWND list;
@@ -3283,6 +3819,25 @@ static void layout_settings_icons(HWND window, SettingsState* state,
     INT bottom = y + height;
     BOOL wide = width >= scale_px(compactHeight ? 560 : 650, dpi);
     INT currentY = y;
+
+    {
+        INT labelWidth = int_min(scale_px(92, dpi), width / 4);
+        INT comboWidth = int_min(scale_px(220, dpi), int_max(scale_px(140, dpi), width / 3));
+        INT checkX = x + labelWidth + gap + comboWidth + gap;
+        settings_move_control(window, IDC_LBL_VIEW_MODE, x, currentY + labelOffset,
+                              labelWidth, controlHeight);
+        settings_move_control(window, IDC_VIEW_MODE, x + labelWidth + gap, currentY,
+                              comboWidth, scale_px(140, dpi));
+        if (width >= scale_px(520, dpi)) {
+            settings_move_control(window, IDC_XINPUT_ENABLED, checkX, currentY,
+                                  int_max(scale_px(180, dpi), x + width - checkX), rowHeight);
+        } else {
+            settings_move_control(window, IDC_XINPUT_ENABLED, x, currentY + rowHeight + gap,
+                                  width, rowHeight);
+            currentY += rowHeight + gap;
+        }
+        currentY += rowHeight + gap;
+    }
 
     if (wide) {
         INT blockWidth = (width - gap * 2) / 3;
@@ -3833,39 +4388,39 @@ static BOOL read_settings_controls(HWND window, SettingsState* state) {
     BOOL soundEnabled;
     WCHAR* soundFile;
     if (!get_edit_int(window, IDC_ICON_SIZE, &iconSize) || iconSize < 16 || iconSize > 256) {
-        MessageBoxW(window, L"El tamaño del icono debe estar entre 16 y 256 píxeles.", APP_NAME, MB_ICONWARNING);
+        MessageBoxW(window, L"Icon size must be between 16 and 256 pixels.", APP_NAME, MB_ICONWARNING);
         settings_focus_page_control(window, state, SETTINGS_PAGE_ICONS, IDC_ICON_SIZE);
         return FALSE;
     }
     if (!get_edit_int(window, IDC_COLUMNS, &columns) || columns < 0 || columns > 20) {
-        MessageBoxW(window, L"Las columnas deben estar entre 0 y 20. Usa 0 para ajuste automático.", APP_NAME, MB_ICONWARNING);
+        MessageBoxW(window, L"Columns must be between 0 and 20. Use 0 for automatic layout.", APP_NAME, MB_ICONWARNING);
         settings_focus_page_control(window, state, SETTINGS_PAGE_ICONS, IDC_COLUMNS);
         return FALSE;
     }
     if (!get_edit_int(window, IDC_GAP, &gap) || gap < 0 || gap > 64) {
-        MessageBoxW(window, L"La separación debe estar entre 0 y 64 píxeles.", APP_NAME, MB_ICONWARNING);
+        MessageBoxW(window, L"Spacing must be between 0 and 64 pixels.", APP_NAME, MB_ICONWARNING);
         settings_focus_page_control(window, state, SETTINGS_PAGE_ICONS, IDC_GAP);
         return FALSE;
     }
     if (!get_edit_int(window, IDC_FONT_SIZE, &fontSize) || fontSize < 6 || fontSize > 72) {
-        MessageBoxW(window, L"El tamaño de letra debe estar entre 6 y 72 puntos.", APP_NAME, MB_ICONWARNING);
+        MessageBoxW(window, L"Font size must be between 6 and 72 points.", APP_NAME, MB_ICONWARNING);
         settings_focus_page_control(window, state, SETTINGS_PAGE_TEXT_BACKGROUND, IDC_FONT_SIZE);
         return FALSE;
     }
     if (!get_edit_int(window, IDC_BACKGROUND_OPACITY, &opacity) || opacity < 0 || opacity > 100) {
-        MessageBoxW(window, L"La opacidad del fondo debe estar entre 0 y 100 por ciento.", APP_NAME, MB_ICONWARNING);
+        MessageBoxW(window, L"Background opacity must be between 0 and 100 percent.", APP_NAME, MB_ICONWARNING);
         settings_focus_page_control(window, state, SETTINGS_PAGE_TEXT_BACKGROUND, IDC_BACKGROUND_OPACITY);
         return FALSE;
     }
     if (!get_edit_int(window, IDC_BACKGROUND_MARGIN, &margin) || margin < 0 || margin > 64) {
-        MessageBoxW(window, L"El margen transparente debe estar entre 0 y 64 píxeles.", APP_NAME, MB_ICONWARNING);
+        MessageBoxW(window, L"Transparent margin must be between 0 and 64 pixels.", APP_NAME, MB_ICONWARNING);
         settings_focus_page_control(window, state, SETTINGS_PAGE_TEXT_BACKGROUND, IDC_BACKGROUND_MARGIN);
         return FALSE;
     }
     soundEnabled = get_checkbox(window, IDC_SOUND_ENABLED);
     soundFile = get_edit_text_trimmed(window, IDC_SOUND_FILE);
     if (!soundFile) {
-        MessageBoxW(window, L"No fue posible leer la ruta del sonido.", APP_NAME, MB_ICONERROR);
+        MessageBoxW(window, L"The sound file path could not be read.", APP_NAME, MB_ICONERROR);
         settings_focus_page_control(window, state, SETTINGS_PAGE_BEHAVIOR, IDC_SOUND_FILE);
         return FALSE;
     }
@@ -3882,6 +4437,8 @@ static BOOL read_settings_controls(HWND window, SettingsState* state) {
     state->config.showEditButton = get_checkbox(window, IDC_SHOW_EDIT_BUTTON);
     state->config.longPressEdit = get_checkbox(window, IDC_LONG_PRESS_EDIT);
     state->config.showTrayIcon = get_checkbox(window, IDC_SHOW_TRAY_ICON);
+    state->config.viewMode = int_clamp(combo_selection(window, IDC_VIEW_MODE, VIEW_GRID), VIEW_GRID, VIEW_MAX);
+    state->config.xinputEnabled = get_checkbox(window, IDC_XINPUT_ENABLED);
     state->config.fontSize = fontSize;
     state->config.theme = int_clamp(combo_selection(window, IDC_THEME, THEME_TRANSPARENT), THEME_CUSTOM, THEME_MAX);
     state->config.iconShape = int_clamp(combo_selection(window, IDC_ICON_SHAPE, ICON_SHAPE_ORIGINAL),
@@ -3907,167 +4464,181 @@ static LRESULT CALLBACK SettingsProc(HWND hwnd, UINT message, WPARAM wParam, LPA
             UINT dpi = GetDpiForWindow(hwnd);
             if (!dpi) dpi = 96;
 
-            create_control(hwnd, L"BUTTON", L"Iconos",
+            create_control(hwnd, L"BUTTON", L"Icons",
                            WS_TABSTOP | WS_GROUP | BS_AUTORADIOBUTTON | BS_PUSHLIKE,
                            0, 0, 0, 100, 46, IDC_PAGE_ICONS, dpi);
-            create_control(hwnd, L"BUTTON", L"Texto y fondo",
+            create_control(hwnd, L"BUTTON", L"Text & Background",
                            WS_TABSTOP | BS_AUTORADIOBUTTON | BS_PUSHLIKE,
                            0, 0, 0, 130, 46, IDC_PAGE_TEXT_BACKGROUND, dpi);
-            create_control(hwnd, L"BUTTON", L"Uso y sonido",
+            create_control(hwnd, L"BUTTON", L"Behavior & Sound",
                            WS_TABSTOP | BS_AUTORADIOBUTTON | BS_PUSHLIKE,
                            0, 0, 0, 130, 46, IDC_PAGE_BEHAVIOR, dpi);
-            create_control(hwnd, L"BUTTON", L"Carpetas",
+            create_control(hwnd, L"BUTTON", L"Folders",
                            WS_TABSTOP | BS_AUTORADIOBUTTON | BS_PUSHLIKE,
                            0, 0, 0, 110, 46, IDC_PAGE_FOLDERS, dpi);
 
-            create_control(hwnd, L"STATIC", L"Tamaño (px):", SS_LEFT,
+            create_control(hwnd, L"STATIC", L"View:", SS_LEFT,
+                           0, 0, 0, 90, 36, IDC_LBL_VIEW_MODE, dpi);
+            create_control(hwnd, L"COMBOBOX", L"",
+                           WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST,
+                           0, 0, 0, 230, 120, IDC_VIEW_MODE, dpi);
+            create_control(hwnd, L"BUTTON", L"Enable XInput controller in CoverFlow",
+                           WS_TABSTOP | BS_AUTOCHECKBOX,
+                           0, 0, 0, 330, 42, IDC_XINPUT_ENABLED, dpi);
+
+            create_control(hwnd, L"STATIC", L"Size (px):", SS_LEFT,
                            0, 0, 0, 160, 36, IDC_LBL_ICON_SIZE, dpi);
             create_control(hwnd, L"EDIT", L"", WS_TABSTOP | ES_AUTOHSCROLL | ES_NUMBER,
                            WS_EX_CLIENTEDGE, 0, 0, 80, 38, IDC_ICON_SIZE, dpi);
-            create_control(hwnd, L"STATIC", L"Columnas (0 = auto):", SS_LEFT,
+            create_control(hwnd, L"STATIC", L"Columns (0 = auto):", SS_LEFT,
                            0, 0, 0, 190, 36, IDC_LBL_COLUMNS, dpi);
             create_control(hwnd, L"EDIT", L"", WS_TABSTOP | ES_AUTOHSCROLL | ES_NUMBER,
                            WS_EX_CLIENTEDGE, 0, 0, 80, 38, IDC_COLUMNS, dpi);
-            create_control(hwnd, L"STATIC", L"Separación (px):", SS_LEFT,
+            create_control(hwnd, L"STATIC", L"Spacing (px):", SS_LEFT,
                            0, 0, 0, 185, 36, IDC_LBL_GAP, dpi);
             create_control(hwnd, L"EDIT", L"", WS_TABSTOP | ES_AUTOHSCROLL | ES_NUMBER,
                            WS_EX_CLIENTEDGE, 0, 0, 80, 38, IDC_GAP, dpi);
-            create_control(hwnd, L"BUTTON", L"Mostrar texto debajo de los iconos",
+            create_control(hwnd, L"BUTTON", L"Show labels below icons",
                            WS_TABSTOP | BS_AUTOCHECKBOX,
                            0, 0, 0, 280, 42, IDC_SHOW_TEXT, dpi);
-            create_control(hwnd, L"BUTTON", L"Mostrar nombres de las carpetas",
+            create_control(hwnd, L"BUTTON", L"Show folder names",
                            WS_TABSTOP | BS_AUTOCHECKBOX,
                            0, 0, 0, 280, 42, IDC_SHOW_FOLDER_NAMES, dpi);
-            create_control(hwnd, L"STATIC", L"Forma del icono:", SS_LEFT,
+            create_control(hwnd, L"STATIC", L"Icon shape:", SS_LEFT,
                            0, 0, 0, 140, 36, IDC_LBL_ICON_SHAPE, dpi);
             create_control(hwnd, L"COMBOBOX", L"",
                                         WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST,
                                         0, 0, 0, 230, 180, IDC_ICON_SHAPE, dpi);
-            create_control(hwnd, L"STATIC", L"Apariencia de color:", SS_LEFT,
+            create_control(hwnd, L"STATIC", L"Color appearance:", SS_LEFT,
                            0, 0, 0, 150, 36, IDC_LBL_ICON_COLOR, dpi);
             create_control(hwnd, L"COMBOBOX", L"",
                                             WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST,
                                             0, 0, 0, 240, 180, IDC_ICON_COLOR_MODE, dpi);
-            create_control(hwnd, L"BUTTON", L"Añadir sombra ligera a los iconos",
+            create_control(hwnd, L"BUTTON", L"Add a light shadow to icons",
                            WS_TABSTOP | BS_AUTOCHECKBOX,
                            0, 0, 0, 300, 42, IDC_ICON_SHADOW, dpi);
             create_control(hwnd, L"STATIC",
-                           L"La forma, el color y la sombra se calculan solo al dibujar; no mantienen animaciones ni procesos adicionales.",
+                           L"Shape, color and shadow are calculated only while drawing; they do not keep animations or extra processes running.",
                            SS_LEFT, 0, 0, 0, 600, 44, IDC_ICONS_HELP, dpi);
 
-            create_control(hwnd, L"STATIC", L"Fuente:", SS_LEFT,
+            create_control(hwnd, L"STATIC", L"Font:", SS_LEFT,
                            0, 0, 0, 90, 36, IDC_LBL_FONT, dpi);
             create_control(hwnd, L"STATIC", L"", SS_LEFT | SS_NOPREFIX,
                            WS_EX_CLIENTEDGE, 0, 0, 280, 38, IDC_FONT_SUMMARY, dpi);
-            create_control(hwnd, L"BUTTON", L"Elegir fuente…", WS_TABSTOP | BS_PUSHBUTTON,
+            create_control(hwnd, L"BUTTON", L"Choose font…", WS_TABSTOP | BS_PUSHBUTTON,
                            0, 0, 0, 150, 38, IDC_FONT_BUTTON, dpi);
-            create_control(hwnd, L"STATIC", L"Tamaño (pt):", SS_LEFT,
+            create_control(hwnd, L"STATIC", L"Size (pt):", SS_LEFT,
                            0, 0, 0, 100, 36, IDC_LBL_FONT_SIZE, dpi);
             create_control(hwnd, L"EDIT", L"", WS_TABSTOP | ES_AUTOHSCROLL | ES_NUMBER,
                            WS_EX_CLIENTEDGE, 0, 0, 72, 38, IDC_FONT_SIZE, dpi);
-            create_control(hwnd, L"STATIC", L"Fondo:", SS_LEFT,
+            create_control(hwnd, L"STATIC", L"Background:", SS_LEFT,
                            0, 0, 0, 80, 36, IDC_LBL_THEME, dpi);
             create_control(hwnd, L"COMBOBOX", L"",
                                         WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST,
                                         0, 0, 0, 220, 130, IDC_THEME, dpi);
-            create_control(hwnd, L"BUTTON", L"Elegir color…", WS_TABSTOP | BS_PUSHBUTTON,
+            create_control(hwnd, L"BUTTON", L"Choose color…", WS_TABSTOP | BS_PUSHBUTTON,
                            0, 0, 0, 150, 38, IDC_BACKGROUND_COLOR, dpi);
             create_control(hwnd, L"STATIC", L"", SS_CENTER | SS_NOPREFIX,
                            WS_EX_CLIENTEDGE, 0, 0, 92, 38, IDC_BACKGROUND_COLOR_VALUE, dpi);
-            create_control(hwnd, L"STATIC", L"Opacidad del fondo (0–100 %):", SS_LEFT,
+            create_control(hwnd, L"STATIC", L"Background opacity (0–100%):", SS_LEFT,
                            0, 0, 0, 220, 36, IDC_LBL_OPACITY, dpi);
             create_control(hwnd, L"EDIT", L"", WS_TABSTOP | ES_AUTOHSCROLL | ES_NUMBER,
                            WS_EX_CLIENTEDGE, 0, 0, 78, 38, IDC_BACKGROUND_OPACITY, dpi);
-            create_control(hwnd, L"STATIC", L"Margen transparente (0–64 px):", SS_LEFT,
+            create_control(hwnd, L"STATIC", L"Transparent margin (0–64 px):", SS_LEFT,
                            0, 0, 0, 230, 36, IDC_LBL_MARGIN, dpi);
             create_control(hwnd, L"EDIT", L"", WS_TABSTOP | ES_AUTOHSCROLL | ES_NUMBER,
                            WS_EX_CLIENTEDGE, 0, 0, 78, 38, IDC_BACKGROUND_MARGIN, dpi);
             create_control(hwnd, L"STATIC",
-                           L"El tema transparente elimina el panel. Con fondo de color puedes elegir tono, opacidad y margen sin volver translúcidos los iconos.",
+                           L"Transparent theme removes the panel. With a colored background you can choose color, opacity and margin without making icons translucent.",
                            SS_LEFT, 0, 0, 0, 600, 58, IDC_BACKGROUND_HELP, dpi);
 
-            create_control(hwnd, L"BUTTON", L"Bloquear posición/tamaño",
+            create_control(hwnd, L"BUTTON", L"Lock position/size",
                            WS_TABSTOP | BS_AUTOCHECKBOX,
                            0, 0, 0, 230, 42, IDC_LOCKED, dpi);
-            create_control(hwnd, L"BUTTON", L"Iniciar con Windows",
+            create_control(hwnd, L"BUTTON", L"Start with Windows",
                            WS_TABSTOP | BS_AUTOCHECKBOX,
                            0, 0, 0, 190, 42, IDC_STARTUP, dpi);
-            create_control(hwnd, L"STATIC", L"Animación al abrir:", SS_LEFT,
+            create_control(hwnd, L"STATIC", L"Launch animation:", SS_LEFT,
                            0, 0, 0, 130, 36, IDC_LBL_ANIMATION, dpi);
             create_control(hwnd, L"COMBOBOX", L"",
                                             WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST,
                                             0, 0, 0, 190, 170, IDC_ANIMATION, dpi);
-            create_control(hwnd, L"BUTTON", L"Mostrar botón táctil de edición",
+            create_control(hwnd, L"BUTTON", L"Show touch edit button",
                            WS_TABSTOP | BS_AUTOCHECKBOX,
                            0, 0, 0, 260, 42, IDC_SHOW_EDIT_BUTTON, dpi);
-            create_control(hwnd, L"BUTTON", L"Pulsación prolongada para editar",
+            create_control(hwnd, L"BUTTON", L"Long press to edit",
                            WS_TABSTOP | BS_AUTOCHECKBOX,
                            0, 0, 0, 300, 42, IDC_LONG_PRESS_EDIT, dpi);
-            create_control(hwnd, L"BUTTON", L"Icono en la bandeja",
+            create_control(hwnd, L"BUTTON", L"Tray icon",
                            WS_TABSTOP | BS_AUTOCHECKBOX,
                            0, 0, 0, 250, 42, IDC_SHOW_TRAY_ICON, dpi);
             create_control(hwnd, L"STATIC",
-                           L"Las opciones táctiles no realizan sondeo permanente: se activan solo durante el toque o mediante eventos de Windows.",
+                           L"Touch options do not poll continuously; they activate only during touch or through Windows events.",
                            SS_LEFT, 0, 0, 0, 600, 42, IDC_TOUCH_HELP, dpi);
-            create_control(hwnd, L"BUTTON", L"Reproducir sonido al abrir",
+            create_control(hwnd, L"BUTTON", L"Play sound on launch",
                            WS_TABSTOP | BS_AUTOCHECKBOX,
                            0, 0, 0, 320, 42, IDC_SOUND_ENABLED, dpi);
-            create_control(hwnd, L"STATIC", L"Archivo WAV:", SS_LEFT,
+            create_control(hwnd, L"STATIC", L"WAV file:", SS_LEFT,
                            0, 0, 0, 105, 36, IDC_LBL_SOUND_FILE, dpi);
             create_control(hwnd, L"EDIT", L"", WS_TABSTOP | ES_AUTOHSCROLL,
                            WS_EX_CLIENTEDGE, 0, 0, 300, 38, IDC_SOUND_FILE, dpi);
-            create_control(hwnd, L"BUTTON", L"Examinar…", WS_TABSTOP | BS_PUSHBUTTON,
+            create_control(hwnd, L"BUTTON", L"Browse…", WS_TABSTOP | BS_PUSHBUTTON,
                            0, 0, 0, 126, 38, IDC_SOUND_BROWSE, dpi);
-            create_control(hwnd, L"BUTTON", L"Probar", WS_TABSTOP | BS_PUSHBUTTON,
+            create_control(hwnd, L"BUTTON", L"Test", WS_TABSTOP | BS_PUSHBUTTON,
                            0, 0, 0, 86, 38, IDC_SOUND_TEST, dpi);
             create_control(hwnd, L"STATIC",
-                           L"WAV usa PlaySoundW de Windows y evita cargar un decodificador MP3 o un motor multimedia completo.",
+                           L"WAV uses Windows PlaySoundW and avoids loading an MP3 decoder or full media engine.",
                            SS_LEFT, 0, 0, 0, 600, 52, IDC_SOUND_HELP, dpi);
 
             create_control(hwnd, L"STATIC",
-                           L"Cada carpeta aparece como una sección independiente. Selecciona una fila para cambiar su nombre, orden o eliminarla.",
+                           L"Each folder appears as a separate section. Select a row to rename, reorder or remove it.",
                            SS_LEFT, 0, 0, 0, 620, 42, IDC_FOLDER_HELP, dpi);
             create_control(hwnd, L"LISTBOX", L"",
                            WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | LBS_HASSTRINGS,
                            WS_EX_CLIENTEDGE, 0, 0, 500, 260, IDC_FOLDER_LIST, dpi);
-            create_control(hwnd, L"BUTTON", L"Agregar…", WS_TABSTOP | BS_PUSHBUTTON,
+            create_control(hwnd, L"BUTTON", L"Add…", WS_TABSTOP | BS_PUSHBUTTON,
                            0, 0, 0, 160, 44, IDC_ADD_FOLDER, dpi);
-            create_control(hwnd, L"BUTTON", L"Quitar", WS_TABSTOP | BS_PUSHBUTTON,
+            create_control(hwnd, L"BUTTON", L"Remove", WS_TABSTOP | BS_PUSHBUTTON,
                            0, 0, 0, 160, 44, IDC_REMOVE_FOLDER, dpi);
-            create_control(hwnd, L"BUTTON", L"Cambiar nombre", WS_TABSTOP | BS_PUSHBUTTON,
+            create_control(hwnd, L"BUTTON", L"Rename", WS_TABSTOP | BS_PUSHBUTTON,
                            0, 0, 0, 160, 44, IDC_RENAME_FOLDER, dpi);
-            create_control(hwnd, L"BUTTON", L"Subir", WS_TABSTOP | BS_PUSHBUTTON,
+            create_control(hwnd, L"BUTTON", L"Move Up", WS_TABSTOP | BS_PUSHBUTTON,
                            0, 0, 0, 160, 44, IDC_MOVE_UP, dpi);
-            create_control(hwnd, L"BUTTON", L"Bajar", WS_TABSTOP | BS_PUSHBUTTON,
+            create_control(hwnd, L"BUTTON", L"Move Down", WS_TABSTOP | BS_PUSHBUTTON,
                            0, 0, 0, 160, 44, IDC_MOVE_DOWN, dpi);
 
-            create_control(hwnd, L"BUTTON", L"Guardar", WS_TABSTOP | BS_DEFPUSHBUTTON,
+            create_control(hwnd, L"BUTTON", L"Save", WS_TABSTOP | BS_DEFPUSHBUTTON,
                            0, 0, 0, 170, 48, IDOK, dpi);
-            create_control(hwnd, L"BUTTON", L"Cancelar", WS_TABSTOP | BS_PUSHBUTTON,
+            create_control(hwnd, L"BUTTON", L"Cancel", WS_TABSTOP | BS_PUSHBUTTON,
                            0, 0, 0, 170, 48, IDCANCEL, dpi);
 
+            combo_add(hwnd, IDC_VIEW_MODE, L"Grid");
+            combo_add(hwnd, IDC_VIEW_MODE, L"CoverFlow");
+
             combo_add(hwnd, IDC_ICON_SHAPE, L"Original");
-            combo_add(hwnd, IDC_ICON_SHAPE, L"Cuadrado redondeado");
-            combo_add(hwnd, IDC_ICON_SHAPE, L"Círculo");
-            combo_add(hwnd, IDC_ICON_SHAPE, L"Hexágono");
-            combo_add(hwnd, IDC_ICON_SHAPE, L"Rombo");
+            combo_add(hwnd, IDC_ICON_SHAPE, L"Rounded square");
+            combo_add(hwnd, IDC_ICON_SHAPE, L"Circle");
+            combo_add(hwnd, IDC_ICON_SHAPE, L"Hexagon");
+            combo_add(hwnd, IDC_ICON_SHAPE, L"Diamond");
 
-            combo_add(hwnd, IDC_ICON_COLOR_MODE, L"Color original");
-            combo_add(hwnd, IDC_ICON_COLOR_MODE, L"Escala de grises");
-            combo_add(hwnd, IDC_ICON_COLOR_MODE, L"Monocromo blanco");
-            combo_add(hwnd, IDC_ICON_COLOR_MODE, L"Monocromo negro");
+            combo_add(hwnd, IDC_ICON_COLOR_MODE, L"Original color");
+            combo_add(hwnd, IDC_ICON_COLOR_MODE, L"Grayscale");
+            combo_add(hwnd, IDC_ICON_COLOR_MODE, L"White monochrome");
+            combo_add(hwnd, IDC_ICON_COLOR_MODE, L"Black monochrome");
 
-            combo_add(hwnd, IDC_THEME, L"Fondo de color");
-            combo_add(hwnd, IDC_THEME, L"Completamente transparente");
+            combo_add(hwnd, IDC_THEME, L"Colored background");
+            combo_add(hwnd, IDC_THEME, L"Fully transparent");
 
-            combo_add(hwnd, IDC_ANIMATION, L"Sin animación");
-            combo_add(hwnd, IDC_ANIMATION, L"Pulso");
-            combo_add(hwnd, IDC_ANIMATION, L"Rebote");
-            combo_add(hwnd, IDC_ANIMATION, L"Balanceo");
-            combo_add(hwnd, IDC_ANIMATION, L"Presión");
+            combo_add(hwnd, IDC_ANIMATION, L"No animation");
+            combo_add(hwnd, IDC_ANIMATION, L"Pulse");
+            combo_add(hwnd, IDC_ANIMATION, L"Bounce");
+            combo_add(hwnd, IDC_ANIMATION, L"Wiggle");
+            combo_add(hwnd, IDC_ANIMATION, L"Press");
 
             if (state) {
                 state->activePage = SETTINGS_PAGE_ICONS;
+                combo_set_selection(hwnd, IDC_VIEW_MODE, state->config.viewMode);
+                set_checkbox(hwnd, IDC_XINPUT_ENABLED, state->config.xinputEnabled);
                 set_edit_int(hwnd, IDC_ICON_SIZE, state->config.iconSize);
                 set_edit_int(hwnd, IDC_COLUMNS, state->config.columns);
                 set_edit_int(hwnd, IDC_GAP, state->config.gap);
@@ -4206,12 +4777,12 @@ static LRESULT CALLBACK SettingsProc(HWND hwnd, UINT message, WPARAM wParam, LPA
                     if (duplicate) break;
                 }
                 if (duplicate) {
-                    MessageBoxW(hwnd, L"Esa carpeta ya está incluida.", APP_NAME, MB_ICONINFORMATION);
+                    MessageBoxW(hwnd, L"That folder is already included.", APP_NAME, MB_ICONINFORMATION);
                     mem_free(selected);
                     return 0;
                 }
                 if (state->config.folderCount >= MAX_FOLDERS) {
-                    MessageBoxW(hwnd, L"Se alcanzó el máximo de 32 carpetas.", APP_NAME, MB_ICONWARNING);
+                    MessageBoxW(hwnd, L"The maximum of 32 folders has been reached.", APP_NAME, MB_ICONWARNING);
                     mem_free(selected);
                     return 0;
                 }
@@ -4219,10 +4790,10 @@ static LRESULT CALLBACK SettingsProc(HWND hwnd, UINT message, WPARAM wParam, LPA
                     WCHAR* name = path_filename(selected);
                     if (!name || !name[0]) {
                         mem_free(name);
-                        name = wdup(L"Carpeta");
+                        name = wdup(L"Folder");
                     }
                     if (!config_add_folder(&state->config, name, selected)) {
-                        MessageBoxW(hwnd, L"No fue posible agregar la carpeta.", APP_NAME, MB_ICONERROR);
+                        MessageBoxW(hwnd, L"The folder could not be added.", APP_NAME, MB_ICONERROR);
                     }
                     mem_free(name);
                 }
@@ -4322,7 +4893,7 @@ static BOOL show_settings_dialog(void) {
     update_config_from_window(g_widget);
     memset(&state, 0, sizeof(state));
     if (!config_clone(&state.config, &g_config)) {
-        MessageBoxW(g_widget, L"No hay memoria suficiente para abrir la configuración.", APP_NAME, MB_ICONERROR);
+        MessageBoxW(g_widget, L"Not enough memory to open Settings.", APP_NAME, MB_ICONERROR);
         return FALSE;
     }
     dpi = GetDpiForWindow(g_widget);
@@ -4347,7 +4918,7 @@ static BOOL show_settings_dialog(void) {
     g_settingsDone = FALSE;
     EnableWindow(g_widget, FALSE);
     g_settingsWindow = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT | WS_EX_TOOLWINDOW,
-                                       SETTINGS_CLASS, L"Configuración — Desktop Folder Widget",
+                                       SETTINGS_CLASS, L"Settings — Desktop Folder Widget",
                                        WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME |
                                        WS_MAXIMIZEBOX | WS_CLIPCHILDREN,
                                        x, y, width, height,
@@ -4356,7 +4927,7 @@ static BOOL show_settings_dialog(void) {
         EnableWindow(g_widget, TRUE);
         g_settingsState = NULL;
         config_free(&state.config);
-        MessageBoxW(g_widget, L"No fue posible abrir la configuración.", APP_NAME, MB_ICONERROR);
+        MessageBoxW(g_widget, L"Settings could not be opened.", APP_NAME, MB_ICONERROR);
         return FALSE;
     }
     settings_clamp_to_work_area(g_settingsWindow);
@@ -4399,29 +4970,31 @@ static void show_widget_context_menu(HWND hwnd, POINT screenPoint) {
     HWND widget = g_widget && IsWindow(g_widget) ? g_widget : hwnd;
     HWND menuOwner = g_controller && IsWindow(g_controller) ? g_controller : hwnd;
     LPCWSTR editLabel = g_hotkeyRegistered
-                         ? L"Modo edición  (Ctrl+Shift+F12)"
-                         : L"Modo edición";
+                         ? L"Edit mode  (Ctrl+Shift+F12)"
+                         : L"Edit mode";
     if (!menu) return;
-    AppendMenuW(menu, MF_STRING, MENU_SETTINGS, L"Configuración…");
+    AppendMenuW(menu, MF_STRING, MENU_SETTINGS, L"Settings…");
     AppendMenuW(menu, MF_STRING | (g_editMode ? MF_CHECKED : 0),
                 MENU_EDIT_MODE, editLabel);
-    AppendMenuW(menu, MF_STRING, MENU_REFRESH, L"Actualizar accesos");
+    AppendMenuW(menu, MF_STRING, MENU_REFRESH, L"Refresh shortcuts");
+    AppendMenuW(menu, MF_STRING | (g_config.viewMode == VIEW_COVERFLOW ? MF_CHECKED : 0),
+                MENU_COVERFLOW, L"CoverFlow view");
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
     AppendMenuW(menu, MF_STRING | (g_config.theme == THEME_TRANSPARENT ? MF_CHECKED : 0),
-                MENU_TRANSPARENT_THEME, L"Tema transparente");
-    AppendMenuW(menu, MF_STRING | (g_config.showText ? MF_CHECKED : 0), MENU_SHOW_TEXT, L"Mostrar nombres de iconos");
+                MENU_TRANSPARENT_THEME, L"Transparent theme");
+    AppendMenuW(menu, MF_STRING | (g_config.showText ? MF_CHECKED : 0), MENU_SHOW_TEXT, L"Show icon labels");
     AppendMenuW(menu, MF_STRING | (g_config.showFolderNames ? MF_CHECKED : 0),
-                MENU_SHOW_FOLDER_NAMES, L"Mostrar nombres de carpetas");
+                MENU_SHOW_FOLDER_NAMES, L"Show folder names");
     AppendMenuW(menu, MF_STRING | (g_config.showEditButton ? MF_CHECKED : 0),
-                MENU_SHOW_EDIT_BUTTON, L"Mostrar botón táctil de edición");
+                MENU_SHOW_EDIT_BUTTON, L"Show touch edit button");
     AppendMenuW(menu, MF_STRING | (g_config.longPressEdit ? MF_CHECKED : 0),
-                MENU_LONG_PRESS_EDIT, L"Pulsación prolongada para editar");
+                MENU_LONG_PRESS_EDIT, L"Long press to edit");
     AppendMenuW(menu, MF_STRING | (g_config.showTrayIcon ? MF_CHECKED : 0),
-                MENU_SHOW_TRAY_ICON, L"Icono en la bandeja");
-    AppendMenuW(menu, MF_STRING | (g_config.locked ? MF_CHECKED : 0), MENU_LOCK, L"Bloquear posición/tamaño");
-    AppendMenuW(menu, MF_STRING | (g_config.startWithWindows ? MF_CHECKED : 0), MENU_STARTUP, L"Iniciar con Windows");
+                MENU_SHOW_TRAY_ICON, L"Tray icon");
+    AppendMenuW(menu, MF_STRING | (g_config.locked ? MF_CHECKED : 0), MENU_LOCK, L"Lock position/size");
+    AppendMenuW(menu, MF_STRING | (g_config.startWithWindows ? MF_CHECKED : 0), MENU_STARTUP, L"Start with Windows");
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(menu, MF_STRING, MENU_EXIT, L"Salir");
+    AppendMenuW(menu, MF_STRING, MENU_EXIT, L"Exit");
     SetForegroundWindow(menuOwner);
     command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON,
                              screenPoint.x, screenPoint.y, 0, menuOwner, NULL);
@@ -4434,6 +5007,15 @@ static void show_widget_context_menu(HWND hwnd, POINT screenPoint) {
         set_edit_mode(!g_editMode);
     } else if (command == MENU_REFRESH) {
         reload_items();
+    } else if (command == MENU_COVERFLOW) {
+        g_config.viewMode = g_config.viewMode == VIEW_COVERFLOW ? VIEW_GRID : VIEW_COVERFLOW;
+        g_scrollY = 0;
+        save_config();
+        update_xinput_polling();
+        if (widget) {
+            apply_widget_theme(widget);
+            reload_items();
+        }
     } else if (command == MENU_TRANSPARENT_THEME) {
         g_config.theme = g_config.theme == THEME_TRANSPARENT ? THEME_CUSTOM : THEME_TRANSPARENT;
         save_config();
@@ -4560,6 +5142,71 @@ static LRESULT CALLBACK BackgroundProc(HWND hwnd, UINT message, WPARAM wParam, L
             return HTTRANSPARENT;
         case WM_NCDESTROY:
             if (g_background == hwnd) g_background = NULL;
+            return 0;
+        default:
+            break;
+    }
+    return DefWindowProcW(hwnd, message, wParam, lParam);
+}
+
+static LRESULT CALLBACK CoverFlowCaptureProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
+    switch (message) {
+        case WM_ERASEBKGND:
+            return 1;
+        case WM_PAINT: {
+            PAINTSTRUCT paint;
+            RECT client;
+            HBRUSH brush;
+            HDC dc = BeginPaint(hwnd, &paint);
+            GetClientRect(hwnd, &client);
+            brush = CreateSolidBrush(RGB(0, 0, 0));
+            FillRect(dc, &client, brush);
+            DeleteObject(brush);
+            EndPaint(hwnd, &paint);
+            return 0;
+        }
+        case WM_LBUTTONDOWN:
+            if (g_config.viewMode != VIEW_COVERFLOW || g_editMode) return 0;
+            GetCursorPos(&g_pointerStartScreen);
+            g_pointerMoved = FALSE;
+            g_longPressTriggered = FALSE;
+            g_pointerAction = POINTER_COVERFLOW_TOUCH;
+            SetCapture(hwnd);
+            return 0;
+        case WM_MOUSEMOVE:
+            if (GetCapture() == hwnd && g_pointerAction == POINTER_COVERFLOW_TOUCH) {
+                POINT cursor;
+                INT threshold = scale_px(8, GetDpiForWindow(hwnd));
+                GetCursorPos(&cursor);
+                if (int_abs(cursor.x - g_pointerStartScreen.x) > threshold ||
+                    int_abs(cursor.y - g_pointerStartScreen.y) > threshold) {
+                    g_pointerMoved = TRUE;
+                }
+            }
+            return 0;
+        case WM_LBUTTONUP:
+            if (GetCapture() == hwnd && g_pointerAction == POINTER_COVERFLOW_TOUCH) {
+                POINT point;
+                point.x = GET_X_LPARAM(lParam);
+                point.y = GET_Y_LPARAM(lParam);
+                ReleaseCapture();
+                g_pointerAction = POINTER_NONE;
+                complete_coverflow_touch(g_widget ? g_widget : hwnd, point);
+            }
+            return 0;
+        case WM_CAPTURECHANGED:
+            g_pointerAction = POINTER_NONE;
+            return 0;
+        case WM_CONTEXTMENU: {
+            POINT point;
+            point.x = GET_X_LPARAM(lParam);
+            point.y = GET_Y_LPARAM(lParam);
+            if (point.x == -1 && point.y == -1) GetCursorPos(&point);
+            show_widget_context_menu(g_widget ? g_widget : hwnd, point);
+            return 0;
+        }
+        case WM_NCDESTROY:
+            if (g_coverflowCapture == hwnd) g_coverflowCapture = NULL;
             return 0;
         default:
             break;
@@ -4727,6 +5374,7 @@ static LRESULT CALLBACK WidgetProc(HWND hwnd, UINT message, WPARAM wParam, LPARA
         case WM_SIZE:
             sync_background_bounds(hwnd);
             sync_edit_overlay_bounds(hwnd);
+            sync_coverflow_capture_bounds(hwnd);
             layout_items(hwnd);
             InvalidateRect(hwnd, NULL, FALSE);
             if (g_background) InvalidateRect(g_background, NULL, FALSE);
@@ -4737,6 +5385,7 @@ static LRESULT CALLBACK WidgetProc(HWND hwnd, UINT message, WPARAM wParam, LPARA
             layout_items(hwnd);
             sync_background_bounds(hwnd);
             sync_edit_overlay_bounds(hwnd);
+            sync_coverflow_capture_bounds(hwnd);
             InvalidateRect(hwnd, NULL, FALSE);
             return 0;
 
@@ -4752,6 +5401,16 @@ static LRESULT CALLBACK WidgetProc(HWND hwnd, UINT message, WPARAM wParam, LPARA
                 POINT cursor;
                 HitResult currentHit;
                 KillTimer(hwnd, TIMER_LONG_PRESS);
+                if (g_config.longPressEdit &&
+                    g_pointerAction == POINTER_COVERFLOW_TOUCH &&
+                    !g_pointerMoved && GetCapture() == hwnd) {
+                    g_longPressTriggered = TRUE;
+                    g_suppressContextMenuUntil = GetTickCount() + 3000;
+                    g_pointerAction = POINTER_NONE;
+                    if (GetCapture() == hwnd) ReleaseCapture();
+                    set_edit_mode(TRUE);
+                    return 0;
+                }
                 if (!g_config.longPressEdit || g_pointerAction != POINTER_PRESS_ITEM ||
                     g_pointerMoved || GetCapture() != hwnd || !hit_valid(g_pressedItem)) {
                     return 0;
@@ -4800,6 +5459,15 @@ static LRESULT CALLBACK WidgetProc(HWND hwnd, UINT message, WPARAM wParam, LPARA
                 SetCapture(hwnd);
                 return 0;
             }
+            if (g_config.viewMode == VIEW_COVERFLOW && !g_editMode) {
+                g_pointerAction = POINTER_COVERFLOW_TOUCH;
+                g_pressedItem = invalid_hit();
+                SetCapture(hwnd);
+                if (g_config.longPressEdit) {
+                    SetTimer(hwnd, TIMER_LONG_PRESS, LONG_PRESS_EDIT_MS, NULL);
+                }
+                return 0;
+            }
             update_config_from_window(hwnd);
             g_startX = g_config.x;
             g_startY = g_config.y;
@@ -4841,7 +5509,8 @@ static LRESULT CALLBACK WidgetProc(HWND hwnd, UINT message, WPARAM wParam, LPARA
                 KillTimer(hwnd, TIMER_LONG_PRESS);
             }
             if (g_pointerAction == POINTER_PRESS_ITEM ||
-                g_pointerAction == POINTER_EDIT_BUTTON) return 0;
+                g_pointerAction == POINTER_EDIT_BUTTON ||
+                g_pointerAction == POINTER_COVERFLOW_TOUCH) return 0;
             parent = GetParent(hwnd);
             memset(&parentClient, 0, sizeof(parentClient));
             if (parent) GetClientRect(parent, &parentClient);
@@ -4882,6 +5551,8 @@ static LRESULT CALLBACK WidgetProc(HWND hwnd, UINT message, WPARAM wParam, LPARA
             if (completedAction == POINTER_EDIT_BUTTON && !g_pointerMoved &&
                 point_in_edit_button(hwnd, clientPoint)) {
                 set_edit_mode(TRUE);
+            } else if (completedAction == POINTER_COVERFLOW_TOUCH && !longPressTriggered) {
+                complete_coverflow_touch(hwnd, clientPoint);
             } else if (completedAction == POINTER_PRESS_ITEM && !longPressTriggered && !g_pointerMoved &&
                 hit_equal(hit_test_item(clientPoint), completedItem)) {
                 launch_shortcut(completedItem);
@@ -4902,8 +5573,14 @@ static LRESULT CALLBACK WidgetProc(HWND hwnd, UINT message, WPARAM wParam, LPARA
         case WM_MOUSEWHEEL: {
             INT delta = GET_WHEEL_DELTA_WPARAM(wParam);
             INT steps = delta / 120;
-            INT scrollStep = int_max(40, g_config.iconSize / 2 + g_config.gap);
-            g_scrollY -= steps * scrollStep;
+            if (g_config.viewMode == VIEW_COVERFLOW && !g_editMode) {
+                if (steps != 0) coverflow_move(-steps);
+                return 0;
+            }
+            {
+                INT scrollStep = int_max(40, g_config.iconSize / 2 + g_config.gap);
+                g_scrollY -= steps * scrollStep;
+            }
             clamp_scroll(hwnd);
             InvalidateRect(hwnd, NULL, FALSE);
             return 0;
@@ -4939,6 +5616,7 @@ static LRESULT CALLBACK WidgetProc(HWND hwnd, UINT message, WPARAM wParam, LPARA
             KillTimer(hwnd, TIMER_LONG_PRESS);
             stop_icon_animation();
             if (g_editOverlay && IsWindow(g_editOverlay)) DestroyWindow(g_editOverlay);
+            if (g_coverflowCapture && IsWindow(g_coverflowCapture)) DestroyWindow(g_coverflowCapture);
             if (g_background && IsWindow(g_background)) DestroyWindow(g_background);
             destroy_sections();
             if (g_headerFont) { DeleteObject(g_headerFont); g_headerFont = NULL; }
@@ -4969,6 +5647,7 @@ static LRESULT CALLBACK ControllerProc(HWND hwnd, UINT message, WPARAM wParam, L
                                                 VK_F12);
             g_trayIconAdded = FALSE;
             update_tray_icon();
+            update_xinput_polling();
             return 0;
         case WM_HOTKEY:
             if ((INT)wParam == HOTKEY_EDIT_MODE) {
@@ -4997,6 +5676,10 @@ static LRESULT CALLBACK ControllerProc(HWND hwnd, UINT message, WPARAM wParam, L
             SetTimer(hwnd, TIMER_RELOAD, 250, NULL);
             return 0;
         case WM_TIMER:
+            if (wParam == TIMER_XINPUT) {
+                process_xinput_state();
+                return 0;
+            }
             if (wParam == TIMER_RELOAD) {
                 KillTimer(hwnd, TIMER_RELOAD);
                 if (g_widget && IsWindow(g_widget)) reload_items();
@@ -5025,6 +5708,8 @@ static LRESULT CALLBACK ControllerProc(HWND hwnd, UINT message, WPARAM wParam, L
             }
             KillTimer(hwnd, TIMER_RELOAD);
             KillTimer(hwnd, TIMER_REATTACH);
+            KillTimer(hwnd, TIMER_XINPUT);
+            release_xinput_engine();
             if (g_widget && IsWindow(g_widget)) {
                 update_config_from_window(g_widget);
                 save_config();
@@ -5082,6 +5767,14 @@ static BOOL register_window_classes(void) {
 
     memset(&windowClass, 0, sizeof(windowClass));
     windowClass.cbSize = sizeof(windowClass);
+    windowClass.lpfnWndProc = CoverFlowCaptureProc;
+    windowClass.hInstance = g_instance;
+    windowClass.hCursor = LoadCursorW(NULL, IDC_ARROW);
+    windowClass.lpszClassName = COVERFLOW_CAPTURE_CLASS;
+    if (!RegisterClassExW(&windowClass)) return FALSE;
+
+    memset(&windowClass, 0, sizeof(windowClass));
+    windowClass.cbSize = sizeof(windowClass);
     windowClass.lpfnWndProc = SettingsProc;
     windowClass.hInstance = g_instance;
     windowClass.hIcon = LoadIconW(NULL, IDI_APPLICATION);
@@ -5123,6 +5816,7 @@ static BOOL initialize_paths(void) {
 static void cleanup_global_memory(void) {
     stop_folder_watcher();
     release_sound_engine();
+    release_xinput_engine();
     destroy_sections();
     destroy_icon_scratch();
     config_free(&g_config);
@@ -5141,7 +5835,7 @@ static INT app_main(HINSTANCE instance) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     comResult = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
     if (!initialize_paths()) {
-        MessageBoxW(NULL, L"No fue posible preparar las rutas de la aplicación.", APP_NAME, MB_ICONERROR);
+        MessageBoxW(NULL, L"Application paths could not be prepared.", APP_NAME, MB_ICONERROR);
         if (SUCCEEDED(comResult)) CoUninitialize();
         return 1;
     }
@@ -5157,11 +5851,11 @@ static INT app_main(HINSTANCE instance) {
             if (!existingController ||
                 !PostMessageW(existingController, WM_APP_TOGGLE_EDIT, 0, 0)) {
                 MessageBoxW(NULL,
-                            L"El widget está iniciándose, pero todavía no fue posible activar el modo edición. Inténtalo nuevamente.",
+                            L"The widget is starting, but edit mode could not be enabled yet. Try again.",
                             APP_NAME, MB_ICONINFORMATION);
             }
         } else {
-            MessageBoxW(NULL, L"Desktop Folder Widget ya está en ejecución.", APP_NAME, MB_ICONINFORMATION);
+            MessageBoxW(NULL, L"Desktop Folder Widget is already running.", APP_NAME, MB_ICONINFORMATION);
         }
         CloseHandle(g_singleInstance);
         g_singleInstance = NULL;
@@ -5172,7 +5866,7 @@ static INT app_main(HINSTANCE instance) {
     load_config();
     g_editMode = g_startInEditMode;
     if (!register_window_classes()) {
-        MessageBoxW(NULL, L"No fue posible registrar las ventanas de la aplicación.", APP_NAME, MB_ICONERROR);
+        MessageBoxW(NULL, L"Application windows could not be registered.", APP_NAME, MB_ICONERROR);
         ReleaseMutex(g_singleInstance);
         CloseHandle(g_singleInstance);
         g_singleInstance = NULL;
@@ -5185,7 +5879,7 @@ static INT app_main(HINSTANCE instance) {
                                    WS_OVERLAPPED, 0, 0, 0, 0,
                                    NULL, NULL, g_instance, NULL);
     if (!g_controller) {
-        MessageBoxW(NULL, L"No fue posible iniciar el controlador de la aplicación.", APP_NAME, MB_ICONERROR);
+        MessageBoxW(NULL, L"Application controller could not be started.", APP_NAME, MB_ICONERROR);
         ReleaseMutex(g_singleInstance);
         CloseHandle(g_singleInstance);
         g_singleInstance = NULL;
@@ -5194,7 +5888,7 @@ static INT app_main(HINSTANCE instance) {
         return 1;
     }
     if (!create_widget_window()) {
-        MessageBoxW(NULL, L"No fue posible crear el widget del escritorio.", APP_NAME, MB_ICONERROR);
+        MessageBoxW(NULL, L"The desktop widget could not be created.", APP_NAME, MB_ICONERROR);
         DestroyWindow(g_controller);
     } else {
         if (!set_start_with_windows(g_config.startWithWindows, FALSE) && g_config.startWithWindows) {
