@@ -3,9 +3,9 @@
 /*
    Desktop Folder Widget v0.7.0
    Native Win32, x64, no CRT, no .NET, no Rainmeter, no Electron.
-   Adds touch-first edit access for handheld PCs: an optional on-screen edit button,
-   a temporary long-press gesture, an optional tray icon and an external --edit command.
-   No controller polling or permanent animation loop is used.
+   Adds touch-first edit access for handheld PCs plus an optional transparent CoverFlow
+   view with touch navigation and low-frequency XInput support. XInput is polled only
+   while CoverFlow is enabled; no permanent animation loop or heavy UI framework is used.
 */
 
 #define APP_NAME L"Desktop Folder Widget"
@@ -5221,6 +5221,16 @@ static LRESULT CALLBACK WidgetProc(HWND hwnd, UINT message, WPARAM wParam, LPARA
                 POINT cursor;
                 HitResult currentHit;
                 KillTimer(hwnd, TIMER_LONG_PRESS);
+                if (g_config.longPressEdit &&
+                    g_pointerAction == POINTER_COVERFLOW_TOUCH &&
+                    !g_pointerMoved && GetCapture() == hwnd) {
+                    g_longPressTriggered = TRUE;
+                    g_suppressContextMenuUntil = GetTickCount() + 3000;
+                    g_pointerAction = POINTER_NONE;
+                    if (GetCapture() == hwnd) ReleaseCapture();
+                    set_edit_mode(TRUE);
+                    return 0;
+                }
                 if (!g_config.longPressEdit || g_pointerAction != POINTER_PRESS_ITEM ||
                     g_pointerMoved || GetCapture() != hwnd || !hit_valid(g_pressedItem)) {
                     return 0;
@@ -5269,6 +5279,15 @@ static LRESULT CALLBACK WidgetProc(HWND hwnd, UINT message, WPARAM wParam, LPARA
                 SetCapture(hwnd);
                 return 0;
             }
+            if (g_config.viewMode == VIEW_COVERFLOW && !g_editMode) {
+                g_pointerAction = POINTER_COVERFLOW_TOUCH;
+                g_pressedItem = invalid_hit();
+                SetCapture(hwnd);
+                if (g_config.longPressEdit) {
+                    SetTimer(hwnd, TIMER_LONG_PRESS, LONG_PRESS_EDIT_MS, NULL);
+                }
+                return 0;
+            }
             update_config_from_window(hwnd);
             g_startX = g_config.x;
             g_startY = g_config.y;
@@ -5310,7 +5329,8 @@ static LRESULT CALLBACK WidgetProc(HWND hwnd, UINT message, WPARAM wParam, LPARA
                 KillTimer(hwnd, TIMER_LONG_PRESS);
             }
             if (g_pointerAction == POINTER_PRESS_ITEM ||
-                g_pointerAction == POINTER_EDIT_BUTTON) return 0;
+                g_pointerAction == POINTER_EDIT_BUTTON ||
+                g_pointerAction == POINTER_COVERFLOW_TOUCH) return 0;
             parent = GetParent(hwnd);
             memset(&parentClient, 0, sizeof(parentClient));
             if (parent) GetClientRect(parent, &parentClient);
@@ -5351,6 +5371,22 @@ static LRESULT CALLBACK WidgetProc(HWND hwnd, UINT message, WPARAM wParam, LPARA
             if (completedAction == POINTER_EDIT_BUTTON && !g_pointerMoved &&
                 point_in_edit_button(hwnd, clientPoint)) {
                 set_edit_mode(TRUE);
+            } else if (completedAction == POINTER_COVERFLOW_TOUCH && !longPressTriggered) {
+                POINT cursorScreen;
+                INT dx = 0;
+                INT swipeThreshold = scale_px(34, GetDpiForWindow(hwnd));
+                if (GetCursorPos(&cursorScreen)) dx = cursorScreen.x - g_pointerStartScreen.x;
+                if (int_abs(dx) >= swipeThreshold) {
+                    coverflow_move(dx < 0 ? 1 : -1);
+                } else {
+                    INT command = coverflow_touch_command(hwnd, clientPoint);
+                    if (command == -1) coverflow_move(-1);
+                    else if (command == 1) coverflow_move(1);
+                    else if (command == 2) {
+                        HitResult selected = coverflow_selected_hit();
+                        if (hit_valid(selected)) launch_shortcut(selected);
+                    }
+                }
             } else if (completedAction == POINTER_PRESS_ITEM && !longPressTriggered && !g_pointerMoved &&
                 hit_equal(hit_test_item(clientPoint), completedItem)) {
                 launch_shortcut(completedItem);
@@ -5371,8 +5407,14 @@ static LRESULT CALLBACK WidgetProc(HWND hwnd, UINT message, WPARAM wParam, LPARA
         case WM_MOUSEWHEEL: {
             INT delta = GET_WHEEL_DELTA_WPARAM(wParam);
             INT steps = delta / 120;
-            INT scrollStep = int_max(40, g_config.iconSize / 2 + g_config.gap);
-            g_scrollY -= steps * scrollStep;
+            if (g_config.viewMode == VIEW_COVERFLOW && !g_editMode) {
+                if (steps != 0) coverflow_move(-steps);
+                return 0;
+            }
+            {
+                INT scrollStep = int_max(40, g_config.iconSize / 2 + g_config.gap);
+                g_scrollY -= steps * scrollStep;
+            }
             clamp_scroll(hwnd);
             InvalidateRect(hwnd, NULL, FALSE);
             return 0;
