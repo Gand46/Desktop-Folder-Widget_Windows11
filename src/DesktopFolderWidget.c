@@ -451,6 +451,7 @@ static void coverflow_move(INT delta);
 static void coverflow_control_rects(HWND hwnd, RECT* left, RECT* select, RECT* right);
 static void launch_shortcut(HitResult hit);
 static void show_widget_context_menu(HWND hwnd, POINT screenPoint);
+static BOOL get_monitor_work_area(HWND window, RECT* workArea);
 
 /* CRT-free compiler support. */
 void* memcpy(void* destination, const void* source, SIZE_T count) {
@@ -2296,6 +2297,106 @@ static void draw_styled_icon(HDC target, HICON icon, INT x, INT y, INT drawSize)
     }
     GdiAlphaBlend(target, x, y, drawSize, drawSize,
                   g_iconScratchDc, 0, 0, baseSize, baseSize, blend);
+}
+
+static void coverflow_bilinear_sample(const BYTE* source, INT stridePixels, INT size,
+                                      INT fixedX, INT fixedY, BYTE* output) {
+    INT x0 = int_clamp(fixedX >> 16, 0, size - 1);
+    INT y0 = int_clamp(fixedY >> 16, 0, size - 1);
+    INT x1 = int_min(size - 1, x0 + 1);
+    INT y1 = int_min(size - 1, y0 + 1);
+    INT fx = fixedX & 0xFFFF;
+    INT fy = fixedY & 0xFFFF;
+    INT invX = 65536 - fx;
+    INT invY = 65536 - fy;
+    const BYTE* p00 = source + ((SIZE_T)y0 * (SIZE_T)stridePixels + x0) * 4;
+    const BYTE* p10 = source + ((SIZE_T)y0 * (SIZE_T)stridePixels + x1) * 4;
+    const BYTE* p01 = source + ((SIZE_T)y1 * (SIZE_T)stridePixels + x0) * 4;
+    const BYTE* p11 = source + ((SIZE_T)y1 * (SIZE_T)stridePixels + x1) * 4;
+    INT channel;
+    for (channel = 0; channel < 4; ++channel) {
+        unsigned __int64 top = (unsigned __int64)p00[channel] * (unsigned)invX +
+                               (unsigned __int64)p10[channel] * (unsigned)fx;
+        unsigned __int64 bottom = (unsigned __int64)p01[channel] * (unsigned)invX +
+                                  (unsigned __int64)p11[channel] * (unsigned)fx;
+        unsigned __int64 value = top * (unsigned)invY + bottom * (unsigned)fy;
+        output[channel] = (BYTE)((value + 0x80000000ULL) >> 32);
+    }
+}
+
+static void draw_coverflow_card_3d(HDC target, HICON icon, const RECT* destination,
+                                   INT side, INT perspectivePercent, BYTE opacity) {
+    INT width;
+    INT height;
+    INT required;
+    INT sourceSize = COVERFLOW_TEXTURE_SIZE;
+    SIZE_T clearBytes;
+    INT x;
+    INT y;
+    BLENDFUNCTION blend;
+    if (!target || !icon || !destination) return;
+    width = destination->right - destination->left;
+    height = destination->bottom - destination->top;
+    if (width <= 1 || height <= 1) return;
+    required = int_max(sourceSize, int_max(width, height));
+    if (!ensure_icon_scratch(required)) return;
+    if (!prepare_styled_icon(icon, sourceSize)) return;
+
+    clearBytes = (SIZE_T)g_iconScratchSize * (SIZE_T)g_iconScratchSize * 4;
+    memset(g_shadowScratchPixels, 0, clearBytes);
+
+    for (x = 0; x < width; ++x) {
+        INT fixedU = width <= 1 ? 0 : (INT)(((unsigned __int64)x * 65535ULL << 16) / (unsigned)(width - 1));
+        INT normalized = width <= 1 ? 0 : (x * 65535) / (width - 1);
+        INT farWeight;
+        INT inset;
+        INT top;
+        INT bottom;
+        if (side < 0) farWeight = 65535 - normalized;
+        else if (side > 0) farWeight = normalized;
+        else farWeight = 0;
+        inset = (height * perspectivePercent * farWeight) / (100 * 65535 * 2);
+        top = inset;
+        bottom = height - inset;
+        if (bottom <= top + 1) continue;
+        for (y = top; y < bottom; ++y) {
+            INT fixedV = (INT)(((unsigned __int64)(y - top) * (unsigned)(sourceSize - 1) << 16) /
+                               (unsigned)int_max(1, bottom - top - 1));
+            INT fixedX = (INT)(((unsigned __int64)x * (unsigned)(sourceSize - 1) << 16) /
+                               (unsigned)int_max(1, width - 1));
+            BYTE sample[4];
+            BYTE* pixel = g_shadowScratchPixels +
+                          ((SIZE_T)y * (SIZE_T)g_iconScratchSize + x) * 4;
+            (void)fixedU;
+            coverflow_bilinear_sample(g_iconScratchPixels, g_iconScratchSize,
+                                      sourceSize, fixedX, fixedV, sample);
+            pixel[0] = (BYTE)(((INT)sample[0] * opacity + 127) / 255);
+            pixel[1] = (BYTE)(((INT)sample[1] * opacity + 127) / 255);
+            pixel[2] = (BYTE)(((INT)sample[2] * opacity + 127) / 255);
+            pixel[3] = (BYTE)(((INT)sample[3] * opacity + 127) / 255);
+        }
+    }
+
+    blend.BlendOp = AC_SRC_OVER;
+    blend.BlendFlags = 0;
+    blend.SourceConstantAlpha = 255;
+    blend.AlphaFormat = AC_SRC_ALPHA;
+    GdiAlphaBlend(target, destination->left, destination->top, width, height,
+                  g_shadowScratchDc, 0, 0, width, height, blend);
+}
+
+static INT coverflow_safe_bottom(HWND hwnd) {
+    RECT client;
+    RECT windowRect;
+    RECT workArea;
+    INT bottom;
+    if (!hwnd || !GetClientRect(hwnd, &client)) return 0;
+    bottom = client.bottom;
+    if (GetWindowRect(hwnd, &windowRect) && get_monitor_work_area(hwnd, &workArea)) {
+        INT workBottomInClient = workArea.bottom - windowRect.top;
+        bottom = int_min(bottom, workBottomInClient);
+    }
+    return int_max(client.top, bottom);
 }
 
 static INT color_luminance(COLORREF color) {
