@@ -1,33 +1,47 @@
-# Desktop Folder Widget v0.6.0
+# Desktop Folder Widget v0.7.0
 
-## Cambio principal
+## Optional transparent CoverFlow
 
-La ventana de configuración fue rediseñada para ajustarse a pantallas pequeñas, escalado alto y uso táctil. Ya no se desborda fuera del monitor: se limita al área útil, respeta la barra de tareas y recalcula su distribución al cambiar DPI, resolución, orientación o tamaño.
+v0.7.0 adds a second, optional launcher view inspired by classic Cover Flow. **Grid remains the default**, so existing users do not have to change their layout.
 
-## Incluye
+CoverFlow reuses the icons already stored in each `.lnk`: the selected application is shown large in the center, with smaller neighboring applications on both sides. The widget remains visually transparent so the Windows wallpaper stays visible behind it.
 
-- Cuatro páginas de configuración: Iconos, Texto y fondo, Uso y sonido y Carpetas.
-- Distribuciones ancha y compacta.
-- Botones y campos de mayor altura para pantalla táctil.
-- Configuración redimensionable y maximizable.
-- Botones Guardar y Cancelar permanentemente visibles.
-- Modo edición táctil mediante botón, pulsación prolongada, bandeja o `--edit`.
-- Fondo transparente o de color, formas de icono, blanco y negro, sombra, tipografía y animaciones opcionales.
-- Sonido WAV opcional y carga dinámica de la biblioteca multimedia.
-- Compatibilidad con configuraciones creadas desde v0.1 hasta v0.5.0.
+## Touch controls
 
-## Actualización
+- Swipe left/right anywhere in CoverFlow to change selection.
+- Tap the left or right area to move.
+- Tap the center or the on-screen **A** control to launch.
+- The bottom **◀ / A / ▶** controls provide a clear touch target.
+- Long-press/edit mode from previous versions remains available.
 
-Cierra la versión anterior y sustituye `DesktopFolderWidget.exe`. Conserva `config.ini`, `Accesos` y `Sonidos` para mantener toda la configuración.
+Because Windows color-key transparency normally lets touches pass through completely transparent pixels, CoverFlow creates a temporary capture layer at only 1/255 opacity. It exists only while CoverFlow is active and is destroyed when returning to Grid or entering edit mode.
 
-## Validación del ejecutable de referencia
+## XInput
 
-```text
-SHA-256: 9cc4c1e8dda161628daab2f36903eb11ead3175a93ae7d444f2701673691c4e3
-Tamaño: 111104 bytes
-Formato: PE32+ x86-64, Windows GUI
-UAC: asInvoker
-DPI: PerMonitorV2
+XInput support is optional.
+
+- D-pad Left/Right: previous/next.
+- Left analog stick: previous/next.
+- A: launch selected application.
+- Polling interval: 50 ms (~20 Hz).
+- XInput DLL is loaded dynamically only while CoverFlow is enabled.
+- Input is ignored while another application or game is in the foreground.
+
+The executable does not gain a permanent XInput import.
+
+## Compatibility
+
+Existing `config.ini`, shortcut folders and WAV files remain compatible. New settings:
+
+```ini
+ViewMode=0
+XInputEnabled=1
 ```
 
-El ejecutable no está firmado digitalmente. La prueba gráfica y táctil definitiva debe realizarse en Windows 11.
+`ViewMode=0` is Grid and `ViewMode=1` is CoverFlow.
+
+Internal portable paths such as `Accesos\Juegos`, `Accesos\Emuladores` and `Sonidos\Abrir.wav` are preserved to avoid breaking existing installations.
+
+## Validation scope
+
+The project is built and verified as a native Windows 11 x64 PE executable through GitHub Actions. Runtime touch behavior and physical XInput behavior still require final verification on the target handheld.
