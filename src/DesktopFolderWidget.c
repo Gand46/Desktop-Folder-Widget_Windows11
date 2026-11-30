@@ -2611,16 +2611,29 @@ static void draw_coverflow(HDC target, INT width, INT height,
     INT total = coverflow_total_items();
     INT centerSize;
     INT centerX;
-    INT top;
+    INT imageTop;
     INT slot;
+    INT controlsTop;
+    INT safeBottom;
+    INT availableHeight;
     HitResult selected;
     RECT titleRect;
     RECT folderRect;
+    RECT leftControl;
+    RECT selectControl;
+    RECT rightControl;
     HGDIOBJ previousFont;
     UINT dpi = g_widget ? GetDpiForWindow(g_widget) : 96;
+
+    coverflow_control_rects(g_widget, &leftControl, &selectControl, &rightControl);
+    controlsTop = leftControl.top;
+    safeBottom = coverflow_safe_bottom(g_widget);
+    if (controlsTop <= 0) controlsTop = safeBottom - scale_px(74, dpi);
+    availableHeight = int_max(scale_px(150, dpi), controlsTop - scale_px(18, dpi));
+
     if (total <= 0) {
         RECT title = {18, 24, width - 18, 24 + g_headerAreaHeight};
-        RECT message = {24, 32 + g_headerAreaHeight, width - 24, height - 24};
+        RECT message = {24, 32 + g_headerAreaHeight, width - 24, controlsTop - scale_px(12, dpi)};
         previousFont = SelectObject(target, g_headerFont);
         draw_text_shadowed(target, L"Desktop Folder Widget", &title,
                            DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
@@ -2636,55 +2649,89 @@ static void draw_coverflow(HDC target, INT width, INT height,
 
     g_coverflowIndex = int_clamp(g_coverflowIndex, 0, total - 1);
     selected = coverflow_selected_hit();
-    centerSize = int_min(int_max(scale_px(110, dpi), width * 36 / 100),
-                         int_max(scale_px(72, dpi), height * 46 / 100));
-    centerSize = int_min(centerSize, scale_px(230, dpi));
     centerX = width / 2;
-    top = int_max(scale_px(18, dpi),
-                  (height - centerSize - scale_px(128, dpi)) / 2);
 
+    /* Optimized for the common 16:9 handheld layout: the center art occupies
+       roughly one quarter of the width and leaves a permanent lower safe area. */
+    centerSize = int_min(scale_px(COVERFLOW_MAX_CENTER_SIZE, dpi),
+                         int_min(width * 27 / 100, availableHeight * 58 / 100));
+    centerSize = int_max(scale_px(104, dpi), centerSize);
+    imageTop = int_max(scale_px(12, dpi),
+                       (availableHeight - centerSize - scale_px(58, dpi)) / 2);
+
+    /* Draw far cards first, then near cards, so the center card naturally sits above them. */
     for (slot = -2; slot <= 2; ++slot) {
         INT flat = g_coverflowIndex + slot;
         HitResult hit;
-        INT size;
+        INT absSlot;
+        INT cardHeight;
+        INT cardWidth;
+        INT offset;
         INT x;
         INT y;
-        INT direction;
-        if (flat < 0 || flat >= total || slot == 0) continue;
+        RECT card;
+        INT perspective;
+        BYTE opacity;
+        if (slot == 0 || flat < 0 || flat >= total) continue;
         hit = coverflow_hit_from_index(flat);
         if (!hit_valid(hit)) continue;
-        direction = slot < 0 ? -1 : 1;
-        size = slot == -1 || slot == 1 ? centerSize * 68 / 100 : centerSize * 48 / 100;
-        x = centerX + direction * (centerSize * (slot == -1 || slot == 1 ? 72 : 105) / 100)
-            - size / 2;
-        y = top + (centerSize - size) / 2 + int_abs(slot) * scale_px(8, dpi);
+        absSlot = int_abs(slot);
+        if (absSlot == 1) {
+            cardHeight = centerSize * 78 / 100;
+            cardWidth = centerSize * 49 / 100;
+            offset = centerSize * 70 / 100;
+            perspective = 34;
+            opacity = 235;
+        } else {
+            cardHeight = centerSize * 58 / 100;
+            cardWidth = centerSize * 34 / 100;
+            offset = centerSize * 104 / 100;
+            perspective = 46;
+            opacity = 190;
+        }
+        x = centerX + (slot < 0 ? -offset : offset) - cardWidth / 2;
+        y = imageTop + (centerSize - cardHeight) / 2 + absSlot * scale_px(7, dpi);
+        card.left = x;
+        card.top = y;
+        card.right = x + cardWidth;
+        card.bottom = y + cardHeight;
         if (g_sections[hit.section].items[hit.item].icon) {
-            draw_styled_icon(target, g_sections[hit.section].items[hit.item].icon,
-                             x, y, size);
+            draw_coverflow_card_3d(target, g_sections[hit.section].items[hit.item].icon,
+                                   &card, slot < 0 ? -1 : 1, perspective, opacity);
         }
     }
 
     if (hit_valid(selected)) {
         LauncherItem* item = &g_sections[selected.section].items[selected.item];
-        INT x = centerX - centerSize / 2;
-        INT y = top;
-        if (item->icon) draw_styled_icon(target, item->icon, x, y, centerSize);
+        RECT centerCard;
+        INT textTop;
+        centerCard.left = centerX - centerSize / 2;
+        centerCard.top = imageTop;
+        centerCard.right = centerCard.left + centerSize;
+        centerCard.bottom = centerCard.top + centerSize;
+        if (item->icon) {
+            draw_coverflow_card_3d(target, item->icon, &centerCard, 0, 0, 255);
+        }
 
-        folderRect.left = scale_px(20, dpi);
-        folderRect.right = width - scale_px(20, dpi);
-        folderRect.top = y + centerSize + scale_px(8, dpi);
-        folderRect.bottom = folderRect.top + g_labelAreaHeight + scale_px(6, dpi);
+        textTop = centerCard.bottom + scale_px(6, dpi);
+        folderRect.left = scale_px(24, dpi);
+        folderRect.right = width - scale_px(24, dpi);
+        folderRect.top = textTop;
+        folderRect.bottom = int_min(controlsTop - scale_px(30, dpi),
+                                    folderRect.top + g_labelAreaHeight + scale_px(4, dpi));
         titleRect = folderRect;
         titleRect.top = folderRect.bottom;
-        titleRect.bottom = titleRect.top + g_headerAreaHeight + scale_px(10, dpi);
+        titleRect.bottom = int_min(controlsTop - scale_px(6, dpi),
+                                   titleRect.top + g_headerAreaHeight + scale_px(8, dpi));
 
         previousFont = SelectObject(target, g_labelFont);
-        if (g_config.showFolderNames && g_sections[selected.section].folder) {
+        if (g_config.showFolderNames && g_sections[selected.section].folder &&
+            folderRect.bottom > folderRect.top) {
             draw_text_shadowed(target, g_sections[selected.section].folder->name, &folderRect,
                                DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
                                muted, shadow);
         }
-        if (g_config.showText) {
+        if (g_config.showText && titleRect.bottom > titleRect.top) {
             SelectObject(target, g_headerFont);
             draw_text_shadowed(target, item->name, &titleRect,
                                DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
@@ -3100,14 +3147,18 @@ static void coverflow_control_rects(HWND hwnd, RECT* left, RECT* select, RECT* r
     INT totalWidth;
     INT x;
     INT y;
+    INT safeBottom;
     if (!hwnd || !GetClientRect(hwnd, &client)) return;
     dpi = GetDpiForWindow(hwnd);
     if (!dpi) dpi = 96;
-    size = scale_px(54, dpi);
+    size = scale_px(52, dpi);
     gap = scale_px(18, dpi);
     totalWidth = size * 3 + gap * 2;
-    x = (client.right - client.left - totalWidth) / 2;
-    y = int_max(client.top + scale_px(4, dpi), client.bottom - size - scale_px(12, dpi));
+    x = client.left + int_max(0, ((client.right - client.left) - totalWidth) / 2);
+    safeBottom = coverflow_safe_bottom(hwnd);
+    y = safeBottom - size - scale_px(COVERFLOW_CONTROL_SAFE_GAP, dpi);
+    y = int_clamp(y, client.top + scale_px(6, dpi),
+                  int_max(client.top + scale_px(6, dpi), client.bottom - size - scale_px(6, dpi)));
     if (left) {
         left->left = x; left->top = y; left->right = x + size; left->bottom = y + size;
     }
