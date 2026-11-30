@@ -1,7 +1,7 @@
 #include "winlite.h"
 
 /*
-   Desktop Folder Widget v0.6.0
+   Desktop Folder Widget v0.7.0
    Native Win32, x64, no CRT, no .NET, no Rainmeter, no Electron.
    Adds touch-first edit access for handheld PCs: an optional on-screen edit button,
    a temporary long-press gesture, an optional tray icon and an external --edit command.
@@ -28,6 +28,8 @@
 #define TIMER_REATTACH 2
 #define TIMER_ICON_ANIMATION 3
 #define TIMER_LONG_PRESS 4
+#define TIMER_XINPUT 5
+#define XINPUT_POLL_MS 50
 #define HOTKEY_EDIT_MODE 1
 #define EDIT_OVERLAY_ALPHA 1
 #define LONG_PRESS_EDIT_MS 700
@@ -48,6 +50,7 @@
 #define MENU_SHOW_EDIT_BUTTON 40009
 #define MENU_LONG_PRESS_EDIT 40010
 #define MENU_SHOW_TRAY_ICON 40011
+#define MENU_COVERFLOW 40012
 #define MENU_EXIT 40099
 
 #define IDC_ICON_SIZE 1001
@@ -86,6 +89,8 @@
 #define IDC_SHOW_EDIT_BUTTON 1040
 #define IDC_LONG_PRESS_EDIT 1041
 #define IDC_SHOW_TRAY_ICON 1042
+#define IDC_VIEW_MODE 1043
+#define IDC_XINPUT_ENABLED 1044
 #define IDC_PAGE_ICONS 1050
 #define IDC_PAGE_TEXT_BACKGROUND 1051
 #define IDC_PAGE_BEHAVIOR 1052
@@ -97,6 +102,7 @@
 #define IDC_LBL_ICON_SHAPE 1103
 #define IDC_LBL_ICON_COLOR 1104
 #define IDC_ICONS_HELP 1105
+#define IDC_LBL_VIEW_MODE 1106
 
 #define IDC_LBL_FONT 1110
 #define IDC_LBL_FONT_SIZE 1111
@@ -157,9 +163,20 @@
 #define ANIMATION_PRESS 4
 #define ANIMATION_MAX ANIMATION_PRESS
 
+#define VIEW_GRID 0
+#define VIEW_COVERFLOW 1
+#define VIEW_MAX VIEW_COVERFLOW
+
 #define SND_ASYNC 0x0001UL
 #define SND_NODEFAULT 0x0002UL
 #define SND_FILENAME 0x00020000UL
+
+#define XINPUT_GAMEPAD_DPAD_LEFT  0x0004
+#define XINPUT_GAMEPAD_DPAD_RIGHT 0x0008
+#define XINPUT_GAMEPAD_A          0x1000
+#define XINPUT_THUMB_THRESHOLD    16000
+#define XINPUT_REPEAT_INITIAL_MS  340
+#define XINPUT_REPEAT_MS          150
 
 #define TRANSPARENT_KEY RGB(1, 2, 3)
 
@@ -197,6 +214,8 @@ typedef struct AppConfig {
     BOOL showEditButton;
     BOOL longPressEdit;
     BOOL showTrayIcon;
+    INT viewMode;
+    BOOL xinputEnabled;
     WCHAR fontName[LF_FACESIZE];
     INT fontSize;
     INT fontWeight;
@@ -242,6 +261,7 @@ typedef enum PointerAction {
     POINTER_NONE = 0,
     POINTER_PRESS_ITEM,
     POINTER_EDIT_BUTTON,
+    POINTER_COVERFLOW_TOUCH,
     POINTER_DRAG_WIDGET,
     POINTER_RESIZE_WIDGET
 } PointerAction;
@@ -288,6 +308,25 @@ typedef struct NotifyIconDataWLite {
 } NotifyIconDataWLite;
 
 typedef char NotifyIconDataWLiteSizeCheck[(sizeof(NotifyIconDataWLite) == 976) ? 1 : -1];
+
+typedef struct XInputGamepadLite {
+    WORD wButtons;
+    BYTE bLeftTrigger;
+    BYTE bRightTrigger;
+    SHORT sThumbLX;
+    SHORT sThumbLY;
+    SHORT sThumbRX;
+    SHORT sThumbRY;
+} XInputGamepadLite;
+
+typedef struct XInputStateLite {
+    DWORD dwPacketNumber;
+    XInputGamepadLite Gamepad;
+} XInputStateLite;
+
+typedef DWORD (WINAPI *XInputGetStateFunction)(DWORD, XInputStateLite*);
+typedef HWND (WINAPI *GetForegroundWindowFunction)(void);
+typedef HWND (WINAPI *GetShellWindowFunction)(void);
 
 static HINSTANCE g_instance;
 /* Forces a base relocation entry so Windows can randomize the x64 image. */
@@ -340,6 +379,15 @@ typedef BOOL (WINAPI *ShellNotifyIconWFunction)(DWORD, NotifyIconDataWLite*);
 static HMODULE g_winmmModule;
 static PlaySoundWFunction g_playSoundW;
 static ShellNotifyIconWFunction g_shellNotifyIconW;
+static HMODULE g_xinputModule;
+static XInputGetStateFunction g_xinputGetState;
+static HMODULE g_user32InputModule;
+static GetForegroundWindowFunction g_getForegroundWindow;
+static GetShellWindowFunction g_getShellWindow;
+static WORD g_xinputPreviousButtons;
+static INT g_xinputPreviousDirection;
+static DWORD g_xinputNextRepeatTick;
+static INT g_coverflowIndex;
 
 static PointerAction g_pointerAction;
 static HitResult g_pressedItem;
@@ -384,6 +432,8 @@ static BOOL point_in_edit_button(HWND hwnd, POINT point);
 static BOOL command_line_has_edit_switch(void);
 static void update_tray_icon(void);
 static void remove_tray_icon(void);
+static void update_xinput_polling(void);
+static void release_xinput_engine(void);
 
 /* CRT-free compiler support. */
 void* memcpy(void* destination, const void* source, SIZE_T count) {
