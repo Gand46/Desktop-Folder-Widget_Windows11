@@ -434,8 +434,12 @@ static void update_tray_icon(void);
 static void remove_tray_icon(void);
 static void update_xinput_polling(void);
 static void release_xinput_engine(void);
-static void coverflow_move(INT delta);
+static BOOL hit_valid(HitResult hit);
+static INT coverflow_total_items(void);
+static HitResult coverflow_hit_from_index(INT flatIndex);
 static HitResult coverflow_selected_hit(void);
+static void coverflow_move(INT delta);
+static void coverflow_control_rects(HWND hwnd, RECT* left, RECT* select, RECT* right);
 static void launch_shortcut(HitResult hit);
 
 /* CRT-free compiler support. */
