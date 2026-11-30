@@ -13,6 +13,7 @@
 #define WIDGET_CLASS L"DesktopFolderWidget.Widget.v1"
 #define BACKGROUND_CLASS L"DesktopFolderWidget.Background.v1"
 #define EDIT_OVERLAY_CLASS L"DesktopFolderWidget.EditOverlay.v1"
+#define COVERFLOW_CAPTURE_CLASS L"DesktopFolderWidget.CoverFlowCapture.v1"
 #define SETTINGS_CLASS L"DesktopFolderWidget.Settings.v1"
 #define RENAME_CLASS L"DesktopFolderWidget.Rename.v1"
 #define MUTEX_NAME L"Local\\DesktopFolderWidget.SingleInstance.v1"
@@ -32,6 +33,7 @@
 #define XINPUT_POLL_MS 50
 #define HOTKEY_EDIT_MODE 1
 #define EDIT_OVERLAY_ALPHA 1
+#define COVERFLOW_CAPTURE_ALPHA 1
 #define LONG_PRESS_EDIT_MS 700
 #define EDIT_BUTTON_HIT_LOGICAL 48
 #define EDIT_BUTTON_VISUAL_LOGICAL 40
@@ -335,6 +337,7 @@ static HWND g_controller;
 static HWND g_widget;
 static HWND g_background;
 static HWND g_editOverlay;
+static HWND g_coverflowCapture;
 static HWND g_desktopHost;
 static HANDLE g_singleInstance;
 static HANDLE g_watchThread;
@@ -415,6 +418,7 @@ static LRESULT CALLBACK ControllerProc(HWND, UINT, WPARAM, LPARAM);
 static LRESULT CALLBACK WidgetProc(HWND, UINT, WPARAM, LPARAM);
 static LRESULT CALLBACK BackgroundProc(HWND, UINT, WPARAM, LPARAM);
 static LRESULT CALLBACK EditOverlayProc(HWND, UINT, WPARAM, LPARAM);
+static LRESULT CALLBACK CoverFlowCaptureProc(HWND, UINT, WPARAM, LPARAM);
 static LRESULT CALLBACK SettingsProc(HWND, UINT, WPARAM, LPARAM);
 static LRESULT CALLBACK RenameProc(HWND, UINT, WPARAM, LPARAM);
 static void stop_icon_animation(void);
@@ -424,6 +428,8 @@ static void update_background_window(void);
 static void sync_background_bounds(HWND hwnd);
 static HWND create_background_window(HWND widget);
 static void sync_edit_overlay_bounds(HWND widget);
+static void sync_coverflow_capture_bounds(HWND widget);
+static void update_coverflow_capture(void);
 static void set_edit_mode(BOOL enabled);
 static void release_sound_engine(void);
 static INT scale_px(INT value, UINT dpi);
@@ -1862,6 +1868,69 @@ static void sync_edit_overlay_bounds(HWND widget) {
                  SWP_NOACTIVATE | SWP_SHOWWINDOW);
 }
 
+static void sync_coverflow_capture_bounds(HWND widget) {
+    RECT windowRect;
+    POINT topLeft;
+    HWND parent;
+    INT width;
+    INT height;
+    if (!widget || !g_coverflowCapture || !IsWindow(g_coverflowCapture)) return;
+    if (!GetWindowRect(widget, &windowRect)) return;
+    topLeft.x = windowRect.left;
+    topLeft.y = windowRect.top;
+    parent = GetParent(g_coverflowCapture);
+    if (parent) ScreenToClient(parent, &topLeft);
+    width = int_max(1, windowRect.right - windowRect.left);
+    height = int_max(1, windowRect.bottom - windowRect.top);
+    SetWindowPos(g_coverflowCapture, widget, topLeft.x, topLeft.y, width, height,
+                 SWP_NOACTIVATE | SWP_SHOWWINDOW);
+}
+
+static HWND create_coverflow_capture_window(HWND widget) {
+    HWND parent;
+    DWORD style;
+    RECT windowRect;
+    POINT topLeft;
+    INT width;
+    INT height;
+    HWND capture;
+    if (!widget) return NULL;
+    parent = GetParent(widget);
+    if (!GetWindowRect(widget, &windowRect)) return NULL;
+    topLeft.x = windowRect.left;
+    topLeft.y = windowRect.top;
+    if (parent) ScreenToClient(parent, &topLeft);
+    width = int_max(1, windowRect.right - windowRect.left);
+    height = int_max(1, windowRect.bottom - windowRect.top);
+    style = parent ? (WS_CHILD | WS_CLIPSIBLINGS) : WS_POPUP;
+    capture = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOACTIVATE,
+                              COVERFLOW_CAPTURE_CLASS, L"", style,
+                              topLeft.x, topLeft.y, width, height,
+                              parent, NULL, g_instance, NULL);
+    if (!capture) return NULL;
+    g_coverflowCapture = capture;
+    SetLayeredWindowAttributes(capture, 0, COVERFLOW_CAPTURE_ALPHA, LWA_ALPHA);
+    SetWindowPos(capture, widget, topLeft.x, topLeft.y, width, height,
+                 SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    ShowWindow(capture, SW_SHOWNOACTIVATE);
+    return capture;
+}
+
+static void update_coverflow_capture(void) {
+    BOOL needed = g_config.viewMode == VIEW_COVERFLOW && !g_editMode &&
+                  g_widget && IsWindow(g_widget);
+    if (needed) {
+        if (!g_coverflowCapture || !IsWindow(g_coverflowCapture)) {
+            create_coverflow_capture_window(g_widget);
+        } else {
+            sync_coverflow_capture_bounds(g_widget);
+        }
+    } else if (g_coverflowCapture && IsWindow(g_coverflowCapture)) {
+        DestroyWindow(g_coverflowCapture);
+        g_coverflowCapture = NULL;
+    }
+}
+
 static HWND create_edit_overlay_window(HWND widget) {
     HWND parent;
     DWORD style;
@@ -1898,10 +1967,12 @@ static void set_edit_mode(BOOL enabled) {
         g_editMode = FALSE;
         if (g_editOverlay && IsWindow(g_editOverlay)) DestroyWindow(g_editOverlay);
         g_editOverlay = NULL;
+        update_coverflow_capture();
         if (g_widget && IsWindow(g_widget)) InvalidateRect(g_widget, NULL, FALSE);
         return;
     }
     g_editMode = TRUE;
+    update_coverflow_capture();
     if (!g_widget || !IsWindow(g_widget)) return;
     if ((!g_editOverlay || !IsWindow(g_editOverlay)) &&
         !create_edit_overlay_window(g_widget)) {
@@ -1950,6 +2021,7 @@ static void apply_widget_theme(HWND hwnd) {
         DestroyWindow(g_background);
     }
     sync_edit_overlay_bounds(hwnd);
+    update_coverflow_capture();
     InvalidateRect(hwnd, NULL, FALSE);
 }
 
@@ -2961,6 +3033,30 @@ static INT coverflow_touch_command(HWND hwnd, POINT point) {
         if (point.x >= client.right - third) return 1;
     }
     return 2;
+}
+
+static void complete_coverflow_touch(HWND hwnd, POINT clientPoint) {
+    POINT cursorScreen;
+    INT dx = 0;
+    INT swipeThreshold;
+    INT command;
+    HitResult selected;
+    if (!hwnd) hwnd = g_widget;
+    swipeThreshold = scale_px(34, hwnd ? GetDpiForWindow(hwnd) : 96);
+    if (GetCursorPos(&cursorScreen)) dx = cursorScreen.x - g_pointerStartScreen.x;
+    if (int_abs(dx) >= swipeThreshold) {
+        coverflow_move(dx < 0 ? 1 : -1);
+        return;
+    }
+    command = coverflow_touch_command(g_widget ? g_widget : hwnd, clientPoint);
+    if (command == -1) {
+        coverflow_move(-1);
+    } else if (command == 1) {
+        coverflow_move(1);
+    } else if (command == 2) {
+        selected = coverflow_selected_hit();
+        if (hit_valid(selected)) launch_shortcut(selected);
+    }
 }
 
 static void stop_icon_animation(void) {
@@ -5051,6 +5147,71 @@ static LRESULT CALLBACK BackgroundProc(HWND hwnd, UINT message, WPARAM wParam, L
     return DefWindowProcW(hwnd, message, wParam, lParam);
 }
 
+static LRESULT CALLBACK CoverFlowCaptureProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
+    switch (message) {
+        case WM_ERASEBKGND:
+            return 1;
+        case WM_PAINT: {
+            PAINTSTRUCT paint;
+            RECT client;
+            HBRUSH brush;
+            HDC dc = BeginPaint(hwnd, &paint);
+            GetClientRect(hwnd, &client);
+            brush = CreateSolidBrush(RGB(0, 0, 0));
+            FillRect(dc, &client, brush);
+            DeleteObject(brush);
+            EndPaint(hwnd, &paint);
+            return 0;
+        }
+        case WM_LBUTTONDOWN:
+            if (g_config.viewMode != VIEW_COVERFLOW || g_editMode) return 0;
+            GetCursorPos(&g_pointerStartScreen);
+            g_pointerMoved = FALSE;
+            g_longPressTriggered = FALSE;
+            g_pointerAction = POINTER_COVERFLOW_TOUCH;
+            SetCapture(hwnd);
+            return 0;
+        case WM_MOUSEMOVE:
+            if (GetCapture() == hwnd && g_pointerAction == POINTER_COVERFLOW_TOUCH) {
+                POINT cursor;
+                INT threshold = scale_px(8, GetDpiForWindow(hwnd));
+                GetCursorPos(&cursor);
+                if (int_abs(cursor.x - g_pointerStartScreen.x) > threshold ||
+                    int_abs(cursor.y - g_pointerStartScreen.y) > threshold) {
+                    g_pointerMoved = TRUE;
+                }
+            }
+            return 0;
+        case WM_LBUTTONUP:
+            if (GetCapture() == hwnd && g_pointerAction == POINTER_COVERFLOW_TOUCH) {
+                POINT point;
+                point.x = GET_X_LPARAM(lParam);
+                point.y = GET_Y_LPARAM(lParam);
+                ReleaseCapture();
+                g_pointerAction = POINTER_NONE;
+                complete_coverflow_touch(g_widget ? g_widget : hwnd, point);
+            }
+            return 0;
+        case WM_CAPTURECHANGED:
+            g_pointerAction = POINTER_NONE;
+            return 0;
+        case WM_CONTEXTMENU: {
+            POINT point;
+            point.x = GET_X_LPARAM(lParam);
+            point.y = GET_Y_LPARAM(lParam);
+            if (point.x == -1 && point.y == -1) GetCursorPos(&point);
+            show_widget_context_menu(g_widget ? g_widget : hwnd, point);
+            return 0;
+        }
+        case WM_NCDESTROY:
+            if (g_coverflowCapture == hwnd) g_coverflowCapture = NULL;
+            return 0;
+        default:
+            break;
+    }
+    return DefWindowProcW(hwnd, message, wParam, lParam);
+}
+
 static LRESULT CALLBACK EditOverlayProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
     switch (message) {
         case WM_ERASEBKGND:
@@ -5211,6 +5372,7 @@ static LRESULT CALLBACK WidgetProc(HWND hwnd, UINT message, WPARAM wParam, LPARA
         case WM_SIZE:
             sync_background_bounds(hwnd);
             sync_edit_overlay_bounds(hwnd);
+            sync_coverflow_capture_bounds(hwnd);
             layout_items(hwnd);
             InvalidateRect(hwnd, NULL, FALSE);
             if (g_background) InvalidateRect(g_background, NULL, FALSE);
@@ -5221,6 +5383,7 @@ static LRESULT CALLBACK WidgetProc(HWND hwnd, UINT message, WPARAM wParam, LPARA
             layout_items(hwnd);
             sync_background_bounds(hwnd);
             sync_edit_overlay_bounds(hwnd);
+            sync_coverflow_capture_bounds(hwnd);
             InvalidateRect(hwnd, NULL, FALSE);
             return 0;
 
@@ -5387,21 +5550,7 @@ static LRESULT CALLBACK WidgetProc(HWND hwnd, UINT message, WPARAM wParam, LPARA
                 point_in_edit_button(hwnd, clientPoint)) {
                 set_edit_mode(TRUE);
             } else if (completedAction == POINTER_COVERFLOW_TOUCH && !longPressTriggered) {
-                POINT cursorScreen;
-                INT dx = 0;
-                INT swipeThreshold = scale_px(34, GetDpiForWindow(hwnd));
-                if (GetCursorPos(&cursorScreen)) dx = cursorScreen.x - g_pointerStartScreen.x;
-                if (int_abs(dx) >= swipeThreshold) {
-                    coverflow_move(dx < 0 ? 1 : -1);
-                } else {
-                    INT command = coverflow_touch_command(hwnd, clientPoint);
-                    if (command == -1) coverflow_move(-1);
-                    else if (command == 1) coverflow_move(1);
-                    else if (command == 2) {
-                        HitResult selected = coverflow_selected_hit();
-                        if (hit_valid(selected)) launch_shortcut(selected);
-                    }
-                }
+                complete_coverflow_touch(hwnd, clientPoint);
             } else if (completedAction == POINTER_PRESS_ITEM && !longPressTriggered && !g_pointerMoved &&
                 hit_equal(hit_test_item(clientPoint), completedItem)) {
                 launch_shortcut(completedItem);
@@ -5465,6 +5614,7 @@ static LRESULT CALLBACK WidgetProc(HWND hwnd, UINT message, WPARAM wParam, LPARA
             KillTimer(hwnd, TIMER_LONG_PRESS);
             stop_icon_animation();
             if (g_editOverlay && IsWindow(g_editOverlay)) DestroyWindow(g_editOverlay);
+            if (g_coverflowCapture && IsWindow(g_coverflowCapture)) DestroyWindow(g_coverflowCapture);
             if (g_background && IsWindow(g_background)) DestroyWindow(g_background);
             destroy_sections();
             if (g_headerFont) { DeleteObject(g_headerFont); g_headerFont = NULL; }
@@ -5611,6 +5761,14 @@ static BOOL register_window_classes(void) {
     windowClass.hInstance = g_instance;
     windowClass.hCursor = LoadCursorW(NULL, IDC_SIZEALL);
     windowClass.lpszClassName = EDIT_OVERLAY_CLASS;
+    if (!RegisterClassExW(&windowClass)) return FALSE;
+
+    memset(&windowClass, 0, sizeof(windowClass));
+    windowClass.cbSize = sizeof(windowClass);
+    windowClass.lpfnWndProc = CoverFlowCaptureProc;
+    windowClass.hInstance = g_instance;
+    windowClass.hCursor = LoadCursorW(NULL, IDC_HAND);
+    windowClass.lpszClassName = COVERFLOW_CAPTURE_CLASS;
     if (!RegisterClassExW(&windowClass)) return FALSE;
 
     memset(&windowClass, 0, sizeof(windowClass));
