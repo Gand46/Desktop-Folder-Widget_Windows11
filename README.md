@@ -1,4 +1,4 @@
-# Desktop Folder Widget v0.7.0
+# Desktop Folder Widget v0.8.0
 
 **Desktop Folder Widget** es un lanzador de escritorio nativo para Windows 11. Se integra como un widget permanente, lee accesos directos `.lnk` desde una o varias carpetas y presenta cada carpeta como una sección independiente.
 
@@ -34,9 +34,11 @@ Está pensado para equipos donde importan el consumo reducido, la interfaz táct
 - Sonido WAV opcional al abrir una aplicación.
 - Vigilancia de cambios en carpetas mediante eventos de Windows, sin escaneo periódico.
 
-## CoverFlow opcional de v0.7.0
+## CoverFlow 3D opcional de v0.8.0
 
-Además de la cuadrícula tradicional, v0.7.0 incorpora una vista **CoverFlow** opcional:
+Además de la cuadrícula tradicional, v0.8.0 incorpora una vista **CoverFlow** opcional:
+
+En v0.8.0 esta vista usa proyección 3D ligera por software y filtrado bilineal. Los iconos se solicitan a 256 px cuando el recurso lo permite, los laterales se proyectan como trapecios y el elemento central conserva una presentación frontal nítida. El diseño está optimizado para pantallas 16:9 y los controles inferiores respetan el área útil del monitor para permanecer por encima de la barra de tareas.
 
 - mantiene visible el fondo de pantalla mediante transparencia;
 - reutiliza los iconos de los accesos `.lnk`, sin una base de datos de carátulas;
@@ -49,7 +51,7 @@ Además de la cuadrícula tradicional, v0.7.0 incorpora una vista **CoverFlow** 
 
 La cuadrícula sigue siendo el modo predeterminado. En `config.ini`, `ViewMode=0` es Grid y `ViewMode=1` es CoverFlow.
 
-## Interfaz táctil de v0.7.0
+## Interfaz táctil de v0.8.0
 
 La configuración se divide en cuatro páginas: **Iconos**, **Texto y fondo**, **Uso y sonido** y **Carpetas**. La ventana:
 
@@ -139,7 +141,7 @@ docs/            Arquitectura, configuración, controles y solución de problema
 
 ## Alcance de validación
 
-La v0.7.0 fue compilada y analizada como PE32+ x86-64, sin CLR ni CRT externa, con UAC `asInvoker`, DPI `PerMonitorV2`, `longPathAware`, ASLR y NX. El entorno de construcción no dispone de una sesión gráfica real de Windows 11 ni de una Legion Go S física; la interacción táctil y el consumo real deben comprobarse en el equipo de destino.
+La v0.8.0 se compila y analiza como PE32+ x86-64, sin CLR ni CRT externa, con UAC `asInvoker`, DPI `PerMonitorV2`, `longPathAware`, ASLR y NX. El entorno de construcción no dispone de una sesión gráfica real de Windows 11 ni de una Legion Go S física; la interacción táctil y el consumo real deben comprobarse en el equipo de destino.
 
 ## Contribuir
 
