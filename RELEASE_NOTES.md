@@ -38,7 +38,7 @@ ViewMode=0
 XInputEnabled=1
 ```
 
-`ViewMode=0` is Grid and `ViewMode=1` is CoverFlow.
+`ViewMode=0` is Grid and `ViewMode=1` is CoverFlow. Grid remains available at all times as the low-overhead default view.
 
 Internal portable paths such as `Accesos\Juegos`, `Accesos\Emuladores` and `Sonidos\Abrir.wav` are preserved to avoid breaking existing installations.
 
