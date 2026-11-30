@@ -1,5 +1,16 @@
 # Change log
 
+## v0.8.0
+
+- Added software 3D perspective to CoverFlow side items.
+- Added bilinear texture filtering for CoverFlow scaling.
+- Increased CoverFlow icon extraction target to 256 px.
+- Reworked CoverFlow geometry for 16:9 handheld displays.
+- Repositioned bottom controls according to the monitor work area so the taskbar does not cover them.
+- Preserved transparent desktop composition, touch capture and XInput navigation.
+- Grid mode remains available and unchanged.
+- No Direct3D/Direct2D/.NET/Electron dependency was added.
+
 ## v0.7.0
 
 - Added optional **CoverFlow** view while keeping Grid as the default.
