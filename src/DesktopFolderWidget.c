@@ -1463,7 +1463,12 @@ static void enumerate_shortcuts(Section* section) {
                 mem_free(item.shortcutPath);
                 continue;
             }
-            item.icon = load_shortcut_icon(item.shortcutPath, g_config.iconSize);
+            {
+                INT requestedIconSize = g_config.viewMode == VIEW_COVERFLOW
+                                      ? int_max(g_config.iconSize, 192)
+                                      : g_config.iconSize;
+                item.icon = load_shortcut_icon(item.shortcutPath, requestedIconSize);
+            }
             if (!section_append_item(section, &item)) {
                 mem_free(item.name);
                 mem_free(item.shortcutPath);
@@ -2046,7 +2051,7 @@ static BOOL prepare_styled_icon(HICON icon, INT size) {
 
 static void draw_styled_icon(HDC target, HICON icon, INT x, INT y, INT drawSize) {
     BLENDFUNCTION blend;
-    INT baseSize = g_config.iconSize;
+    INT baseSize = int_max(g_config.iconSize, int_min(drawSize, 256));
     if (!target || !icon || drawSize <= 0) return;
     if (g_config.iconShape == ICON_SHAPE_ORIGINAL &&
         g_config.iconColorMode == ICON_COLOR_NORMAL &&
@@ -2243,6 +2248,131 @@ static void draw_edit_mode_frame(HDC target, INT width, INT height) {
     DeleteObject(accentBrush);
 }
 
+static void draw_coverflow_controls(HDC target, HWND hwnd,
+                                    COLORREF label, COLORREF shadow) {
+    RECT left;
+    RECT select;
+    RECT right;
+    RECT text;
+    RECT* rects[3] = { &left, &select, &right };
+    LPCWSTR glyphs[3] = { L"\u25C0", L"A", L"\u25B6" };
+    INT index;
+    UINT dpi = hwnd ? GetDpiForWindow(hwnd) : 96;
+    HPEN pen = CreatePen(PS_SOLID, int_max(1, scale_px(1, dpi)), RGB(235, 238, 242));
+    HBRUSH brush = CreateSolidBrush(RGB(36, 39, 44));
+    HGDIOBJ previousPen;
+    HGDIOBJ previousBrush;
+    HGDIOBJ previousFont;
+    coverflow_control_rects(hwnd, &left, &select, &right);
+    previousPen = SelectObject(target, pen);
+    previousBrush = SelectObject(target, brush);
+    previousFont = SelectObject(target, g_headerFont);
+    for (index = 0; index < 3; ++index) {
+        RECT* area = rects[index];
+        Ellipse(target, area->left, area->top, area->right, area->bottom);
+        text = *area;
+        draw_text_shadowed(target, glyphs[index], &text,
+                           DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+                           label, shadow);
+    }
+    SelectObject(target, previousFont);
+    SelectObject(target, previousBrush);
+    SelectObject(target, previousPen);
+    DeleteObject(brush);
+    DeleteObject(pen);
+}
+
+static void draw_coverflow(HDC target, INT width, INT height,
+                           COLORREF heading, COLORREF label,
+                           COLORREF muted, COLORREF shadow) {
+    INT total = coverflow_total_items();
+    INT centerSize;
+    INT centerX;
+    INT top;
+    INT slot;
+    HitResult selected;
+    RECT titleRect;
+    RECT folderRect;
+    HGDIOBJ previousFont;
+    UINT dpi = g_widget ? GetDpiForWindow(g_widget) : 96;
+    if (total <= 0) {
+        RECT title = {18, 24, width - 18, 24 + g_headerAreaHeight};
+        RECT message = {24, 32 + g_headerAreaHeight, width - 24, height - 24};
+        previousFont = SelectObject(target, g_headerFont);
+        draw_text_shadowed(target, L"Desktop Folder Widget", &title,
+                           DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+                           heading, shadow);
+        SelectObject(target, g_labelFont);
+        draw_text_shadowed(target,
+                           L"Agrega accesos directos .lnk desde Configuración para usar CoverFlow.",
+                           &message, DT_CENTER | DT_WORDBREAK | DT_NOPREFIX, muted, shadow);
+        SelectObject(target, previousFont);
+        draw_coverflow_controls(target, g_widget, label, shadow);
+        return;
+    }
+
+    g_coverflowIndex = int_clamp(g_coverflowIndex, 0, total - 1);
+    selected = coverflow_selected_hit();
+    centerSize = int_min(int_max(scale_px(110, dpi), width * 36 / 100),
+                         int_max(scale_px(72, dpi), height * 46 / 100));
+    centerSize = int_min(centerSize, scale_px(230, dpi));
+    centerX = width / 2;
+    top = int_max(scale_px(18, dpi),
+                  (height - centerSize - scale_px(128, dpi)) / 2);
+
+    for (slot = -2; slot <= 2; ++slot) {
+        INT flat = g_coverflowIndex + slot;
+        HitResult hit;
+        INT size;
+        INT x;
+        INT y;
+        INT direction;
+        if (flat < 0 || flat >= total || slot == 0) continue;
+        hit = coverflow_hit_from_index(flat);
+        if (!hit_valid(hit)) continue;
+        direction = slot < 0 ? -1 : 1;
+        size = slot == -1 || slot == 1 ? centerSize * 68 / 100 : centerSize * 48 / 100;
+        x = centerX + direction * (centerSize * (slot == -1 || slot == 1 ? 72 : 105) / 100)
+            - size / 2;
+        y = top + (centerSize - size) / 2 + int_abs(slot) * scale_px(8, dpi);
+        if (g_sections[hit.section].items[hit.item].icon) {
+            draw_styled_icon(target, g_sections[hit.section].items[hit.item].icon,
+                             x, y, size);
+        }
+    }
+
+    if (hit_valid(selected)) {
+        LauncherItem* item = &g_sections[selected.section].items[selected.item];
+        INT x = centerX - centerSize / 2;
+        INT y = top;
+        if (item->icon) draw_styled_icon(target, item->icon, x, y, centerSize);
+
+        folderRect.left = scale_px(20, dpi);
+        folderRect.right = width - scale_px(20, dpi);
+        folderRect.top = y + centerSize + scale_px(8, dpi);
+        folderRect.bottom = folderRect.top + g_labelAreaHeight + scale_px(6, dpi);
+        titleRect = folderRect;
+        titleRect.top = folderRect.bottom;
+        titleRect.bottom = titleRect.top + g_headerAreaHeight + scale_px(10, dpi);
+
+        previousFont = SelectObject(target, g_labelFont);
+        if (g_config.showFolderNames && g_sections[selected.section].folder) {
+            draw_text_shadowed(target, g_sections[selected.section].folder->name, &folderRect,
+                               DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+                               muted, shadow);
+        }
+        if (g_config.showText) {
+            SelectObject(target, g_headerFont);
+            draw_text_shadowed(target, item->name, &titleRect,
+                               DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+                               heading, shadow);
+        }
+        SelectObject(target, previousFont);
+    }
+
+    draw_coverflow_controls(target, g_widget, label, shadow);
+}
+
 static void draw_widget(HDC target, INT width, INT height) {
     COLORREF heading;
     COLORREF label;
@@ -2261,6 +2391,12 @@ static void draw_widget(HDC target, INT width, INT height) {
     FillRect(target, &full, transparentBrush);
     DeleteObject(transparentBrush);
     SetBkMode(target, TRANSPARENT);
+
+    if (g_config.viewMode == VIEW_COVERFLOW && !g_editMode) {
+        draw_coverflow(target, width, height, heading, label, muted, shadow);
+        draw_touch_edit_button(target, g_widget);
+        return;
+    }
 
     if (g_sectionCount == 0) {
         HGDIOBJ previous = SelectObject(target, g_headerFont);
