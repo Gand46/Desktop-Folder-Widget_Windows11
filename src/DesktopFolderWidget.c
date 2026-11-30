@@ -1154,7 +1154,7 @@ static BOOL validate_sound_file(LPCWSTR configuredPath, HWND owner, BOOL showErr
     }
     if (!file_exists(resolved)) {
         if (showError) {
-            MessageBoxW(owner, L"No se encontró el archivo WAV seleccionado.",
+            MessageBoxW(owner, L"The selected WAV file was not found.",
                         APP_NAME, MB_ICONWARNING);
         }
         mem_free(resolved);
