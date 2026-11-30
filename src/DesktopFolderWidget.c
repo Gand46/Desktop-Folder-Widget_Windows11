@@ -1,7 +1,7 @@
 #include "winlite.h"
 
 /*
-   Desktop Folder Widget v0.7.0
+   Desktop Folder Widget v0.8.0
    Native Win32, x64, no CRT, no .NET, no Rainmeter, no Electron.
    Adds touch-first edit access for handheld PCs plus an optional transparent CoverFlow
    view with touch navigation and low-frequency XInput support. XInput is polled only
@@ -179,6 +179,9 @@
 #define XINPUT_THUMB_THRESHOLD    16000
 #define XINPUT_REPEAT_INITIAL_MS  340
 #define XINPUT_REPEAT_MS          150
+#define COVERFLOW_TEXTURE_SIZE     256
+#define COVERFLOW_MAX_CENTER_SIZE  288
+#define COVERFLOW_CONTROL_SAFE_GAP 18
 
 #define TRANSPARENT_KEY RGB(1, 2, 3)
 
@@ -1616,7 +1619,7 @@ static void enumerate_shortcuts(Section* section) {
             }
             {
                 INT requestedIconSize = g_config.viewMode == VIEW_COVERFLOW
-                                      ? int_max(g_config.iconSize, 192)
+                                      ? int_max(g_config.iconSize, COVERFLOW_TEXTURE_SIZE)
                                       : g_config.iconSize;
                 item.icon = load_shortcut_icon(item.shortcutPath, requestedIconSize);
             }
