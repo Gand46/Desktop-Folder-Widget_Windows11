@@ -23,9 +23,9 @@ jobs:
       - name: Upload portable package
         uses: actions/upload-artifact@v4
         with:
-          name: Desktop-Folder-Widget-v0.6.0-Windows11-x64
+          name: Desktop-Folder-Widget-v0.7.0-Windows11-x64
           path: |
-            dist/Desktop-Folder-Widget-v0.6.0-Windows11-x64.zip
-            dist/DesktopFolderWidget-v0.6.0-Windows11-x64.exe
+            dist/Desktop-Folder-Widget-v0.7.0-Windows11-x64.zip
+            dist/DesktopFolderWidget-v0.7.0-Windows11-x64.exe
             dist/SHA256SUMS.txt
           if-no-files-found: error
