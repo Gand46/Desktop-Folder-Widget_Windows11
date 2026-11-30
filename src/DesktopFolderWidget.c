@@ -447,6 +447,7 @@ static HitResult coverflow_selected_hit(void);
 static void coverflow_move(INT delta);
 static void coverflow_control_rects(HWND hwnd, RECT* left, RECT* select, RECT* right);
 static void launch_shortcut(HitResult hit);
+static void show_widget_context_menu(HWND hwnd, POINT screenPoint);
 
 /* CRT-free compiler support. */
 void* memcpy(void* destination, const void* source, SIZE_T count) {
@@ -5767,7 +5768,7 @@ static BOOL register_window_classes(void) {
     windowClass.cbSize = sizeof(windowClass);
     windowClass.lpfnWndProc = CoverFlowCaptureProc;
     windowClass.hInstance = g_instance;
-    windowClass.hCursor = LoadCursorW(NULL, IDC_HAND);
+    windowClass.hCursor = LoadCursorW(NULL, IDC_ARROW);
     windowClass.lpszClassName = COVERFLOW_CAPTURE_CLASS;
     if (!RegisterClassExW(&windowClass)) return FALSE;
 
