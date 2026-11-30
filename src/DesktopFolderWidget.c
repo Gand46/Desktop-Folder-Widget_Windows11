@@ -434,6 +434,9 @@ static void update_tray_icon(void);
 static void remove_tray_icon(void);
 static void update_xinput_polling(void);
 static void release_xinput_engine(void);
+static void coverflow_move(INT delta);
+static HitResult coverflow_selected_hit(void);
+static void launch_shortcut(HitResult hit);
 
 /* CRT-free compiler support. */
 void* memcpy(void* destination, const void* source, SIZE_T count) {
@@ -1910,7 +1913,8 @@ static void update_background_window(void) {
     BYTE alpha;
     BOOL visible;
     if (!g_background || !IsWindow(g_background)) return;
-    visible = g_config.theme == THEME_CUSTOM && g_config.backgroundOpacity > 0;
+    visible = g_config.viewMode != VIEW_COVERFLOW &&
+              g_config.theme == THEME_CUSTOM && g_config.backgroundOpacity > 0;
     alpha = (BYTE)int_clamp((g_config.backgroundOpacity * 255 + 50) / 100, 0, 255);
     SetLayeredWindowAttributes(g_background, 0, alpha, LWA_ALPHA);
     apply_background_region(g_background);
@@ -1934,7 +1938,8 @@ static void apply_widget_theme(HWND hwnd) {
     }
     SetLayeredWindowAttributes(hwnd, TRANSPARENT_KEY, 255, LWA_COLORKEY);
     SetWindowRgn(hwnd, NULL, TRUE);
-    if (g_config.theme == THEME_CUSTOM && g_config.backgroundOpacity > 0) {
+    if (g_config.viewMode != VIEW_COVERFLOW &&
+        g_config.theme == THEME_CUSTOM && g_config.backgroundOpacity > 0) {
         if (!g_background || !IsWindow(g_background)) create_background_window(hwnd);
         else update_background_window();
     } else if (g_background && IsWindow(g_background)) {
@@ -3006,6 +3011,7 @@ static void apply_configuration(AppConfig* incoming, BOOL updateWatcher) {
     }
     save_config();
     update_tray_icon();
+    update_xinput_polling();
     if (g_widget && IsWindow(g_widget)) {
         recreate_fonts(g_widget);
         SetWindowPos(g_widget, HWND_TOP, g_config.x, g_config.y, g_config.width, g_config.height,
@@ -5432,6 +5438,7 @@ static LRESULT CALLBACK ControllerProc(HWND hwnd, UINT message, WPARAM wParam, L
                                                 VK_F12);
             g_trayIconAdded = FALSE;
             update_tray_icon();
+            update_xinput_polling();
             return 0;
         case WM_HOTKEY:
             if ((INT)wParam == HOTKEY_EDIT_MODE) {
@@ -5460,6 +5467,10 @@ static LRESULT CALLBACK ControllerProc(HWND hwnd, UINT message, WPARAM wParam, L
             SetTimer(hwnd, TIMER_RELOAD, 250, NULL);
             return 0;
         case WM_TIMER:
+            if (wParam == TIMER_XINPUT) {
+                process_xinput_state();
+                return 0;
+            }
             if (wParam == TIMER_RELOAD) {
                 KillTimer(hwnd, TIMER_RELOAD);
                 if (g_widget && IsWindow(g_widget)) reload_items();
@@ -5488,6 +5499,8 @@ static LRESULT CALLBACK ControllerProc(HWND hwnd, UINT message, WPARAM wParam, L
             }
             KillTimer(hwnd, TIMER_RELOAD);
             KillTimer(hwnd, TIMER_REATTACH);
+            KillTimer(hwnd, TIMER_XINPUT);
+            release_xinput_engine();
             if (g_widget && IsWindow(g_widget)) {
                 update_config_from_window(g_widget);
                 save_config();
@@ -5586,6 +5599,7 @@ static BOOL initialize_paths(void) {
 static void cleanup_global_memory(void) {
     stop_folder_watcher();
     release_sound_engine();
+    release_xinput_engine();
     destroy_sections();
     destroy_icon_scratch();
     config_free(&g_config);
