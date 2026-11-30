@@ -1,4 +1,4 @@
-DESKTOP FOLDER WIDGET v0.6.0 — CONFIGURACIÓN TÁCTIL
+DESKTOP FOLDER WIDGET v0.8.0 — CONFIGURACIÓN TÁCTIL
 
 La configuración ahora se abre dentro del área útil de la pantalla y nunca usa un tamaño mayor que el monitor disponible.
 
@@ -24,3 +24,10 @@ AJUSTE AUTOMÁTICO
 
 CONSUMO
 La interfaz de configuración solo existe mientras está abierta. Al cerrarla, sus ventanas y fuentes se liberan. No se añadió un servicio, hilo, temporizador, WebView, .NET ni otro motor gráfico.
+
+
+COVERFLOW 3D v0.8.0
+- Diseño optimizado para pantallas 16:9.
+- Los controles inferiores se colocan dentro del área útil del monitor para evitar la barra de tareas.
+- Desliza izquierda/derecha para navegar; toca el centro o A para abrir.
+- XInput sigue siendo opcional y solo se consulta cuando CoverFlow está activo.
