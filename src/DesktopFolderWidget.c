@@ -4875,6 +4875,8 @@ static void show_widget_context_menu(HWND hwnd, POINT screenPoint) {
     AppendMenuW(menu, MF_STRING | (g_editMode ? MF_CHECKED : 0),
                 MENU_EDIT_MODE, editLabel);
     AppendMenuW(menu, MF_STRING, MENU_REFRESH, L"Actualizar accesos");
+    AppendMenuW(menu, MF_STRING | (g_config.viewMode == VIEW_COVERFLOW ? MF_CHECKED : 0),
+                MENU_COVERFLOW, L"Vista CoverFlow");
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
     AppendMenuW(menu, MF_STRING | (g_config.theme == THEME_TRANSPARENT ? MF_CHECKED : 0),
                 MENU_TRANSPARENT_THEME, L"Tema transparente");
@@ -4903,6 +4905,15 @@ static void show_widget_context_menu(HWND hwnd, POINT screenPoint) {
         set_edit_mode(!g_editMode);
     } else if (command == MENU_REFRESH) {
         reload_items();
+    } else if (command == MENU_COVERFLOW) {
+        g_config.viewMode = g_config.viewMode == VIEW_COVERFLOW ? VIEW_GRID : VIEW_COVERFLOW;
+        g_scrollY = 0;
+        save_config();
+        update_xinput_polling();
+        if (widget) {
+            apply_widget_theme(widget);
+            reload_items();
+        }
     } else if (command == MENU_TRANSPARENT_THEME) {
         g_config.theme = g_config.theme == THEME_TRANSPARENT ? THEME_CUSTOM : THEME_TRANSPARENT;
         save_config();
