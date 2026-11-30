@@ -1575,6 +1575,11 @@ static void reload_items(void) {
             enumerate_shortcuts(&g_sections[index]);
         }
     }
+    {
+        INT total = coverflow_total_items();
+        if (total <= 0) g_coverflowIndex = 0;
+        else g_coverflowIndex = int_clamp(g_coverflowIndex, 0, total - 1);
+    }
     if (g_widget) {
         layout_items(g_widget);
         InvalidateRect(g_widget, NULL, FALSE);
@@ -2585,6 +2590,95 @@ static BOOL point_in_resize_grip(HWND hwnd, POINT point) {
     INT grip = scale_px(g_editMode ? EDIT_RESIZE_GRIP_LOGICAL : RESIZE_GRIP, dpi);
     GetClientRect(hwnd, &client);
     return point.x >= client.right - grip && point.y >= client.bottom - grip;
+}
+
+static INT coverflow_total_items(void) {
+    INT sectionIndex;
+    INT total = 0;
+    for (sectionIndex = 0; sectionIndex < g_sectionCount; ++sectionIndex) {
+        total += g_sections[sectionIndex].itemCount;
+    }
+    return total;
+}
+
+static HitResult coverflow_hit_from_index(INT flatIndex) {
+    INT sectionIndex;
+    HitResult hit = invalid_hit();
+    if (flatIndex < 0) return hit;
+    for (sectionIndex = 0; sectionIndex < g_sectionCount; ++sectionIndex) {
+        INT count = g_sections[sectionIndex].itemCount;
+        if (flatIndex < count) {
+            hit.section = sectionIndex;
+            hit.item = flatIndex;
+            return hit;
+        }
+        flatIndex -= count;
+    }
+    return hit;
+}
+
+static HitResult coverflow_selected_hit(void) {
+    INT total = coverflow_total_items();
+    if (total <= 0) return invalid_hit();
+    g_coverflowIndex = int_clamp(g_coverflowIndex, 0, total - 1);
+    return coverflow_hit_from_index(g_coverflowIndex);
+}
+
+static void coverflow_move(INT delta) {
+    INT total = coverflow_total_items();
+    if (total <= 0 || delta == 0) return;
+    g_coverflowIndex += delta;
+    while (g_coverflowIndex < 0) g_coverflowIndex += total;
+    while (g_coverflowIndex >= total) g_coverflowIndex -= total;
+    if (g_widget) InvalidateRect(g_widget, NULL, FALSE);
+}
+
+static void coverflow_control_rects(HWND hwnd, RECT* left, RECT* select, RECT* right) {
+    RECT client;
+    UINT dpi;
+    INT size;
+    INT gap;
+    INT totalWidth;
+    INT x;
+    INT y;
+    if (!hwnd || !GetClientRect(hwnd, &client)) return;
+    dpi = GetDpiForWindow(hwnd);
+    if (!dpi) dpi = 96;
+    size = scale_px(54, dpi);
+    gap = scale_px(18, dpi);
+    totalWidth = size * 3 + gap * 2;
+    x = (client.right - client.left - totalWidth) / 2;
+    y = int_max(client.top + scale_px(4, dpi), client.bottom - size - scale_px(12, dpi));
+    if (left) {
+        left->left = x; left->top = y; left->right = x + size; left->bottom = y + size;
+    }
+    x += size + gap;
+    if (select) {
+        select->left = x; select->top = y; select->right = x + size; select->bottom = y + size;
+    }
+    x += size + gap;
+    if (right) {
+        right->left = x; right->top = y; right->right = x + size; right->bottom = y + size;
+    }
+}
+
+static INT coverflow_touch_command(HWND hwnd, POINT point) {
+    RECT left;
+    RECT select;
+    RECT right;
+    coverflow_control_rects(hwnd, &left, &select, &right);
+    if (point_in_rect(&left, point)) return -1;
+    if (point_in_rect(&right, point)) return 1;
+    if (point_in_rect(&select, point)) return 2;
+    {
+        RECT client;
+        INT third;
+        if (!GetClientRect(hwnd, &client)) return 0;
+        third = int_max(1, (client.right - client.left) / 3);
+        if (point.x < client.left + third) return -1;
+        if (point.x >= client.right - third) return 1;
+    }
+    return 2;
 }
 
 static void stop_icon_animation(void) {
