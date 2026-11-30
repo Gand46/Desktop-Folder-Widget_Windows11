@@ -897,6 +897,8 @@ static void config_defaults(AppConfig* config) {
     config->showEditButton = TRUE;
     config->longPressEdit = TRUE;
     config->showTrayIcon = TRUE;
+    config->viewMode = VIEW_GRID;
+    config->xinputEnabled = TRUE;
     wcopy_to(config->fontName, LF_FACESIZE, L"Segoe UI");
     config->fontSize = 9;
     config->fontWeight = FW_NORMAL;
@@ -939,6 +941,8 @@ static BOOL config_clone(AppConfig* destination, const AppConfig* source) {
     destination->showEditButton = source->showEditButton;
     destination->longPressEdit = source->longPressEdit;
     destination->showTrayIcon = source->showTrayIcon;
+    destination->viewMode = source->viewMode;
+    destination->xinputEnabled = source->xinputEnabled;
     if (!destination->soundFile) {
         config_free(destination);
         return FALSE;
@@ -1022,6 +1026,8 @@ static void save_config(void) {
     write_ini_int(L"General", L"ShowEditButton", g_config.showEditButton ? 1 : 0);
     write_ini_int(L"General", L"LongPressEdit", g_config.longPressEdit ? 1 : 0);
     write_ini_int(L"General", L"ShowTrayIcon", g_config.showTrayIcon ? 1 : 0);
+    write_ini_int(L"General", L"ViewMode", g_config.viewMode);
+    write_ini_int(L"General", L"XInputEnabled", g_config.xinputEnabled ? 1 : 0);
     WritePrivateProfileStringW(L"General", L"FontName", g_config.fontName, g_iniPath);
     write_ini_int(L"General", L"FontSize", g_config.fontSize);
     write_ini_int(L"General", L"FontWeight", g_config.fontWeight);
@@ -1079,6 +1085,8 @@ static void load_config(void) {
     loaded.showEditButton = GetPrivateProfileIntW(L"General", L"ShowEditButton", 1, g_iniPath) != 0;
     loaded.longPressEdit = GetPrivateProfileIntW(L"General", L"LongPressEdit", 1, g_iniPath) != 0;
     loaded.showTrayIcon = GetPrivateProfileIntW(L"General", L"ShowTrayIcon", 1, g_iniPath) != 0;
+    loaded.viewMode = int_clamp((INT)GetPrivateProfileIntW(L"General", L"ViewMode", VIEW_GRID, g_iniPath), VIEW_GRID, VIEW_MAX);
+    loaded.xinputEnabled = GetPrivateProfileIntW(L"General", L"XInputEnabled", 1, g_iniPath) != 0;
     {
         WCHAR* soundFile = read_ini_string(L"General", L"SoundFile", L"Sonidos\\Abrir.wav");
         WCHAR* trimmedSound = wtrim_dup(soundFile ? soundFile : L"");
@@ -3163,6 +3171,9 @@ static INT settings_control_page(INT id) {
         case IDC_ICON_COLOR_MODE:
         case IDC_ICON_SHADOW:
         case IDC_ICONS_HELP:
+        case IDC_LBL_VIEW_MODE:
+        case IDC_VIEW_MODE:
+        case IDC_XINPUT_ENABLED:
             return SETTINGS_PAGE_ICONS;
 
         case IDC_LBL_FONT:
@@ -3264,7 +3275,7 @@ static void settings_rebuild_fonts(HWND window, SettingsState* state) {
 }
 
 static void settings_apply_touch_metrics(HWND window, SettingsState* state) {
-    INT comboIds[] = { IDC_ICON_SHAPE, IDC_ICON_COLOR_MODE, IDC_THEME, IDC_ANIMATION };
+    INT comboIds[] = { IDC_ICON_SHAPE, IDC_ICON_COLOR_MODE, IDC_THEME, IDC_ANIMATION, IDC_VIEW_MODE };
     INT index;
     UINT dpi = state && state->dpi ? state->dpi : GetDpiForWindow(window);
     HWND list;
@@ -3932,6 +3943,8 @@ static BOOL read_settings_controls(HWND window, SettingsState* state) {
     state->config.showEditButton = get_checkbox(window, IDC_SHOW_EDIT_BUTTON);
     state->config.longPressEdit = get_checkbox(window, IDC_LONG_PRESS_EDIT);
     state->config.showTrayIcon = get_checkbox(window, IDC_SHOW_TRAY_ICON);
+    state->config.viewMode = int_clamp(combo_selection(window, IDC_VIEW_MODE, VIEW_GRID), VIEW_GRID, VIEW_MAX);
+    state->config.xinputEnabled = get_checkbox(window, IDC_XINPUT_ENABLED);
     state->config.fontSize = fontSize;
     state->config.theme = int_clamp(combo_selection(window, IDC_THEME, THEME_TRANSPARENT), THEME_CUSTOM, THEME_MAX);
     state->config.iconShape = int_clamp(combo_selection(window, IDC_ICON_SHAPE, ICON_SHAPE_ORIGINAL),
