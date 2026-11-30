@@ -1,47 +1,38 @@
-# Desktop Folder Widget v0.7.0
+# Desktop Folder Widget v0.8.0
 
-## Optional transparent CoverFlow
+## 3D CoverFlow for handheld 16:9 screens
 
-v0.7.0 adds a second, optional launcher view inspired by classic Cover Flow. **Grid remains the default**, so existing users do not have to change their layout.
+v0.8.0 refines the optional CoverFlow view for handheld PCs such as the Legion Go S.
 
-CoverFlow reuses the icons already stored in each `.lnk`: the selected application is shown large in the center, with smaller neighboring applications on both sides. The widget remains visually transparent so the Windows wallpaper stays visible behind it.
+- Higher-quality icon extraction at 256 px when available.
+- New lightweight software 3D projection for side covers.
+- Bilinear texture filtering instead of simple icon stretching.
+- Center cover remains front-facing and sharp.
+- Side covers are narrower, depth-scaled and trapezoid-projected.
+- Layout is tuned for common 16:9 displays.
+- Bottom controls use the monitor work area, keeping them above the Windows taskbar.
+- Transparent desktop appearance is preserved.
+- Touch swipe/tap and optional XInput Left/Right + A remain available.
+- Grid remains the low-overhead default alternative.
 
-## Touch controls
+## Resource model
 
-- Swipe left/right anywhere in CoverFlow to change selection.
-- Tap the left or right area to move.
-- Tap the center or the on-screen **A** control to launch.
-- The bottom **◀ / A / ▶** controls provide a clear touch target.
-- Long-press/edit mode from previous versions remains available.
+The 3D renderer does not add Direct3D, Direct2D, Electron, .NET or a game engine. It reuses two temporary 32-bit DIB buffers already owned by the process and rasterizes only when CoverFlow needs repainting.
 
-Because Windows color-key transparency normally lets touches pass through completely transparent pixels, CoverFlow creates a temporary capture layer at only 1/255 opacity. It exists only while CoverFlow is active and is destroyed when returning to Grid or entering edit mode.
-
-## XInput
-
-XInput support is optional.
-
-- D-pad Left/Right: previous/next.
-- Left analog stick: previous/next.
-- A: launch selected application.
-- Polling interval: 50 ms (~20 Hz).
-- XInput DLL is loaded dynamically only while CoverFlow is enabled.
-- Input is ignored while another application or game is in the foreground.
-
-The executable does not gain a permanent XInput import.
+XInput remains dynamically loaded only while CoverFlow is active.
 
 ## Compatibility
 
-Existing `config.ini`, shortcut folders and WAV files remain compatible. New settings:
+Existing shortcut folders, `config.ini`, WAV sounds and v0.7.0 settings remain compatible.
 
-```ini
-ViewMode=0
-XInputEnabled=1
+Internal portable paths are preserved:
+
+```text
+Accesos\Juegos
+Accesos\Emuladores
+Sonidos\Abrir.wav
 ```
 
-`ViewMode=0` is Grid and `ViewMode=1` is CoverFlow. Grid remains available at all times as the low-overhead default view.
+## Validation
 
-Internal portable paths such as `Accesos\Juegos`, `Accesos\Emuladores` and `Sonidos\Abrir.wav` are preserved to avoid breaking existing installations.
-
-## Validation scope
-
-The project is built and verified as a native Windows 11 x64 PE executable through GitHub Actions. Runtime touch behavior and physical XInput behavior still require final verification on the target handheld.
+The reference executable is built as a native Windows x64 Release binary through GitHub Actions. Runtime visual quality, touch feel and physical-controller behavior require final confirmation on the target handheld.
