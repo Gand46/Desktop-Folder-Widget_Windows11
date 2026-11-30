@@ -3069,7 +3069,8 @@ static void stop_icon_animation(void) {
 }
 
 static void start_icon_animation(HitResult hit) {
-    if (!g_widget || g_config.animation == ANIMATION_NONE || !hit_valid(hit)) return;
+    if (!g_widget || g_config.viewMode == VIEW_COVERFLOW ||
+        g_config.animation == ANIMATION_NONE || !hit_valid(hit)) return;
     if (g_animationActive) invalidate_animation_area(g_widget);
     stop_icon_animation();
     g_animationActive = TRUE;
