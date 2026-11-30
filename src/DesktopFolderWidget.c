@@ -2609,6 +2609,7 @@ static void draw_coverflow(HDC target, INT width, INT height,
                            COLORREF heading, COLORREF label,
                            COLORREF muted, COLORREF shadow) {
     INT total = coverflow_total_items();
+    (void)height;
     INT centerSize;
     INT centerX;
     INT imageTop;
