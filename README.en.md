@@ -1,4 +1,4 @@
-# Desktop Folder Widget v0.6.0
+# Desktop Folder Widget v0.8.0
 
 **Desktop Folder Widget** is a native Windows 11 desktop launcher. It stays attached to the desktop, reads `.lnk` shortcuts from one or more folders, and renders every folder as a separate section.
 
@@ -22,7 +22,7 @@ It is designed for low resource usage and touch-first handheld PCs such as the *
 - Font family, weight, italic style, and size selection.
 - Event-driven folder monitoring instead of periodic directory scans.
 
-## Touch-first configuration in v0.6.0
+## Touch-first configuration in v0.8.0
 
 The settings window is split into four pages and constrained to the active monitor work area. It respects the taskbar, adapts to DPI and orientation, provides compact and wide layouts, and uses larger touch targets.
 
@@ -31,6 +31,22 @@ Edit mode can be toggled without a keyboard through the on-screen button, long p
 ```text
 DesktopFolderWidget.exe --edit
 ```
+
+## 3D CoverFlow view
+
+v0.8.0 adds an optional transparent CoverFlow-style view while keeping Grid as the default.
+
+The v0.8.0 renderer requests 256 px icon resources when available, projects side covers as lightweight software-3D trapezoids, applies bilinear texture filtering, and places bottom controls inside the monitor work area so the Windows taskbar does not hide them. The geometry is tuned for common 16:9 handheld displays.
+
+- Swipe or tap left/right to change selection.
+- Tap the center or **A** control to launch.
+- Optional XInput: D-pad/left stick Left/Right + **A**.
+- XInput is loaded dynamically and polled only while CoverFlow is active.
+- Controller input is ignored while another application/game is in the foreground.
+- A 1/255-alpha capture layer exists only in CoverFlow so transparent areas remain touchable without visually hiding the wallpaper.
+- Existing `.lnk` icons are reused; no cover database or heavy graphics engine is added.
+
+`ViewMode=0` selects Grid and `ViewMode=1` selects CoverFlow. `XInputEnabled=1` enables controller support when CoverFlow is active.
 
 ## Build
 

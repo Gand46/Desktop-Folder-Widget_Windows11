@@ -1,33 +1,38 @@
-# Desktop Folder Widget v0.6.0
+# Desktop Folder Widget v0.8.0
 
-## Cambio principal
+## 3D CoverFlow for handheld 16:9 screens
 
-La ventana de configuración fue rediseñada para ajustarse a pantallas pequeñas, escalado alto y uso táctil. Ya no se desborda fuera del monitor: se limita al área útil, respeta la barra de tareas y recalcula su distribución al cambiar DPI, resolución, orientación o tamaño.
+v0.8.0 refines the optional CoverFlow view for handheld PCs such as the Legion Go S.
 
-## Incluye
+- Higher-quality icon extraction at 256 px when available.
+- New lightweight software 3D projection for side covers.
+- Bilinear texture filtering instead of simple icon stretching.
+- Center cover remains front-facing and sharp.
+- Side covers are narrower, depth-scaled and trapezoid-projected.
+- Layout is tuned for common 16:9 displays.
+- Bottom controls use the monitor work area, keeping them above the Windows taskbar.
+- Transparent desktop appearance is preserved.
+- Touch swipe/tap and optional XInput Left/Right + A remain available.
+- Grid remains the low-overhead default alternative.
 
-- Cuatro páginas de configuración: Iconos, Texto y fondo, Uso y sonido y Carpetas.
-- Distribuciones ancha y compacta.
-- Botones y campos de mayor altura para pantalla táctil.
-- Configuración redimensionable y maximizable.
-- Botones Guardar y Cancelar permanentemente visibles.
-- Modo edición táctil mediante botón, pulsación prolongada, bandeja o `--edit`.
-- Fondo transparente o de color, formas de icono, blanco y negro, sombra, tipografía y animaciones opcionales.
-- Sonido WAV opcional y carga dinámica de la biblioteca multimedia.
-- Compatibilidad con configuraciones creadas desde v0.1 hasta v0.5.0.
+## Resource model
 
-## Actualización
+The 3D renderer does not add Direct3D, Direct2D, Electron, .NET or a game engine. It reuses two temporary 32-bit DIB buffers already owned by the process and rasterizes only when CoverFlow needs repainting.
 
-Cierra la versión anterior y sustituye `DesktopFolderWidget.exe`. Conserva `config.ini`, `Accesos` y `Sonidos` para mantener toda la configuración.
+XInput remains dynamically loaded only while CoverFlow is active.
 
-## Validación del ejecutable de referencia
+## Compatibility
+
+Existing shortcut folders, `config.ini`, WAV sounds and v0.7.0 settings remain compatible.
+
+Internal portable paths are preserved:
 
 ```text
-SHA-256: 9cc4c1e8dda161628daab2f36903eb11ead3175a93ae7d444f2701673691c4e3
-Tamaño: 111104 bytes
-Formato: PE32+ x86-64, Windows GUI
-UAC: asInvoker
-DPI: PerMonitorV2
+Accesos\Juegos
+Accesos\Emuladores
+Sonidos\Abrir.wav
 ```
 
-El ejecutable no está firmado digitalmente. La prueba gráfica y táctil definitiva debe realizarse en Windows 11.
+## Validation
+
+The reference executable is built as a native Windows x64 Release binary through GitHub Actions. Runtime visual quality, touch feel and physical-controller behavior require final confirmation on the target handheld.
