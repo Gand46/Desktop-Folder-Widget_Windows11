@@ -1,4 +1,19 @@
-# Historial de cambios
+# Change log
+
+## v0.7.0
+
+- Added optional **CoverFlow** view while keeping Grid as the default.
+- CoverFlow keeps the desktop wallpaper visible and uses the existing .lnk icons as covers.
+- Added touch navigation: swipe left/right, tap left/right areas, and tap the center/A control to launch.
+- Added lightweight on-screen ◀ / A / ▶ controls.
+- Added optional XInput navigation: D-pad or left stick left/right, A to launch.
+- XInput is loaded dynamically only while CoverFlow is enabled and is polled at 50 ms.
+- Controller input is ignored while another application/game owns the foreground.
+- Added an almost invisible 1/255-alpha capture layer only in CoverFlow so transparent areas remain touchable.
+- CoverFlow does not run the normal launch-animation timer, minimizing background work.
+- Added `ViewMode` and `XInputEnabled` configuration keys.
+- Preserved the adaptive touch settings window, edit mode, WAV sound, icon styling, folder sections and Grid view from v0.6.0.
+- Application UI is English; legacy portable paths remain unchanged for compatibility.
 
 ## v0.6.0
 
