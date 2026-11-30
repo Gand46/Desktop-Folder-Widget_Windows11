@@ -2346,7 +2346,6 @@ static void draw_coverflow_card_3d(HDC target, HICON icon, const RECT* destinati
     memset(g_shadowScratchPixels, 0, clearBytes);
 
     for (x = 0; x < width; ++x) {
-        INT fixedU = width <= 1 ? 0 : (INT)(((unsigned __int64)x * 65535ULL << 16) / (unsigned)(width - 1));
         INT normalized = width <= 1 ? 0 : (x * 65535) / (width - 1);
         INT farWeight;
         INT inset;
@@ -2367,7 +2366,6 @@ static void draw_coverflow_card_3d(HDC target, HICON icon, const RECT* destinati
             BYTE sample[4];
             BYTE* pixel = g_shadowScratchPixels +
                           ((SIZE_T)y * (SIZE_T)g_iconScratchSize + x) * 4;
-            (void)fixedU;
             coverflow_bilinear_sample(g_iconScratchPixels, g_iconScratchSize,
                                       sourceSize, fixedX, fixedV, sample);
             pixel[0] = (BYTE)(((INT)sample[0] * opacity + 127) / 255);
@@ -2660,9 +2658,14 @@ static void draw_coverflow(HDC target, INT width, INT height,
     imageTop = int_max(scale_px(12, dpi),
                        (availableHeight - centerSize - scale_px(58, dpi)) / 2);
 
-    /* Draw far cards first, then near cards, so the center card naturally sits above them. */
-    for (slot = -2; slot <= 2; ++slot) {
-        INT flat = g_coverflowIndex + slot;
+    /* Draw far cards first, then near cards, so depth order is stable on both sides. */
+    {
+        static const INT drawOrder[4] = { -2, 2, -1, 1 };
+        INT orderIndex;
+        for (orderIndex = 0; orderIndex < 4; ++orderIndex) {
+        INT flat;
+        slot = drawOrder[orderIndex];
+        flat = g_coverflowIndex + slot;
         HitResult hit;
         INT absSlot;
         INT cardHeight;
@@ -2699,6 +2702,7 @@ static void draw_coverflow(HDC target, INT width, INT height,
         if (g_sections[hit.section].items[hit.item].icon) {
             draw_coverflow_card_3d(target, g_sections[hit.section].items[hit.item].icon,
                                    &card, slot < 0 ? -1 : 1, perspective, opacity);
+        }
         }
     }
 
