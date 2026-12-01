@@ -1868,11 +1868,17 @@ static void recreate_fonts(HWND hwnd) {
     UINT dpi = hwnd ? GetDpiForWindow(hwnd) : 96;
     INT labelPointSize = int_clamp(g_config.fontSize, 6, 72);
     INT headerPointSize = labelPointSize;
+    INT coverNamePointSize = int_clamp(int_max(13, labelPointSize + 4), 8, 72);
+    INT coverSidePointSize = int_clamp(int_max(9, labelPointSize), 8, 72);
     INT labelHeight = -int_max(1, (labelPointSize * (INT)dpi + 36) / 72);
     INT headerHeight = -int_max(1, (headerPointSize * (INT)dpi + 36) / 72);
+    INT coverNameHeight = -int_max(1, (coverNamePointSize * (INT)dpi + 36) / 72);
+    INT coverSideHeight = -int_max(1, (coverSidePointSize * (INT)dpi + 36) / 72);
     INT headerWeight = int_max(g_config.fontWeight, FW_SEMIBOLD);
     if (g_headerFont) DeleteObject(g_headerFont);
     if (g_labelFont) DeleteObject(g_labelFont);
+    if (g_coverflowNameFont) DeleteObject(g_coverflowNameFont);
+    if (g_coverflowSideFont) DeleteObject(g_coverflowSideFont);
     g_headerFont = CreateFontW(headerHeight, 0, 0, 0, headerWeight,
                                g_config.fontItalic, FALSE, FALSE,
                                DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
@@ -1883,6 +1889,16 @@ static void recreate_fonts(HWND hwnd) {
                               DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
                               ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_DONTCARE,
                               g_config.fontName[0] ? g_config.fontName : L"Segoe UI");
+    g_coverflowNameFont = CreateFontW(coverNameHeight, 0, 0, 0, FW_SEMIBOLD,
+                                      FALSE, FALSE, FALSE,
+                                      DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                                      CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE,
+                                      g_config.fontName[0] ? g_config.fontName : L"Segoe UI");
+    g_coverflowSideFont = CreateFontW(coverSideHeight, 0, 0, 0, FW_NORMAL,
+                                      FALSE, FALSE, FALSE,
+                                      DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                                      CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE,
+                                      g_config.fontName[0] ? g_config.fontName : L"Segoe UI");
     g_labelAreaHeight = int_max(18, (labelPointSize * (INT)dpi + 36) / 72 + (9 * (INT)dpi + 48) / 96);
     g_headerAreaHeight = int_max((HEADER_HEIGHT_MIN * (INT)dpi + 48) / 96,
                                 (headerPointSize * (INT)dpi + 36) / 72 + (12 * (INT)dpi + 48) / 96);
@@ -3765,7 +3781,13 @@ static void coverflow_move(INT delta) {
     g_coverflowIndex += delta;
     while (g_coverflowIndex < 0) g_coverflowIndex += total;
     while (g_coverflowIndex >= total) g_coverflowIndex -= total;
-    if (g_widget) InvalidateRect(g_widget, NULL, FALSE);
+    g_coverflowAnimOffset = (float)delta;
+    g_coverflowAnimStartTick = GetTickCount();
+    g_coverflowAnimating = TRUE;
+    if (g_widget) {
+        SetTimer(g_widget, TIMER_COVERFLOW_ANIMATION, COVERFLOW_ANIMATION_FRAME_MS, NULL);
+        InvalidateRect(g_widget, NULL, FALSE);
+    }
 }
 
 static void coverflow_control_rects(HWND hwnd, RECT* left, RECT* select, RECT* right) {
@@ -3780,8 +3802,8 @@ static void coverflow_control_rects(HWND hwnd, RECT* left, RECT* select, RECT* r
     if (!hwnd || !GetClientRect(hwnd, &client)) return;
     dpi = GetDpiForWindow(hwnd);
     if (!dpi) dpi = 96;
-    size = scale_px(52, dpi);
-    gap = scale_px(18, dpi);
+    size = scale_px(56, dpi);
+    gap = scale_px(20, dpi);
     totalWidth = size * 3 + gap * 2;
     x = client.left + int_max(0, ((client.right - client.left) - totalWidth) / 2);
     safeBottom = coverflow_safe_bottom(hwnd);
