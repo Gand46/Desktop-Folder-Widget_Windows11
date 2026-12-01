@@ -2437,15 +2437,15 @@ static void draw_styled_icon(HDC target, HICON icon, INT x, INT y, INT drawSize)
 }
 
 
-static void* d3d_method(void* object, INT index) {
+static FARPROC d3d_method(void* object, INT index) {
     if (!object) return NULL;
-    return (*(void***)object)[index];
+    return (*(FARPROC**)object)[index];
 }
 
 static ULONG d3d_release_object(void* object) {
     typedef ULONG (WINAPI *ReleaseFunction)(void*);
     ReleaseFunction releaseFunction;
-    void* address;
+    FARPROC address;
     if (!object) return 0;
     address = d3d_method(object, 2);
     releaseFunction = NULL;
@@ -2644,7 +2644,7 @@ static void* coverflow_d3d_texture(HICON icon) {
     INT replaceIndex = 0;
     DWORD oldestStamp = 0xFFFFFFFFUL;
     FARPROC unused = NULL;
-    void* address;
+    FARPROC address;
     CreateTextureFunction createTexture;
     LockTextureFunction lockTexture;
     UnlockTextureFunction unlockTexture;
@@ -2753,7 +2753,7 @@ static BOOL draw_coverflow_d3d(HDC target, INT width, INT height, float animatio
     typedef HRESULT (WINAPI *GetRenderTargetDataFunction)(void*, void*, void*);
     typedef HRESULT (WINAPI *LockSurfaceFunction)(void*, D3DLockedRectLite*, const RECT*, DWORD);
     typedef HRESULT (WINAPI *UnlockSurfaceFunction)(void*);
-    void* address;
+    FARPROC address;
     SetRenderTargetFunction setRenderTarget;
     ClearFunction clearFunction;
     BeginEndFunction beginScene;
