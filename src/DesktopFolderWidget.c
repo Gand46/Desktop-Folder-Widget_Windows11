@@ -1,7 +1,7 @@
 #include "winlite.h"
 
 /*
-   Desktop Folder Widget v0.8.0
+   Desktop Folder Widget v0.9.0
    Native Win32, x64, no CRT, no .NET, no Rainmeter, no Electron.
    Adds touch-first edit access for handheld PCs plus an optional transparent CoverFlow
    view with touch navigation and low-frequency XInput support. XInput is polled only
@@ -30,6 +30,7 @@
 #define TIMER_ICON_ANIMATION 3
 #define TIMER_LONG_PRESS 4
 #define TIMER_XINPUT 5
+#define TIMER_COVERFLOW_ANIMATION 6
 #define XINPUT_POLL_MS 50
 #define HOTKEY_EDIT_MODE 1
 #define EDIT_OVERLAY_ALPHA 1
@@ -181,7 +182,56 @@
 #define XINPUT_REPEAT_MS          150
 #define COVERFLOW_TEXTURE_SIZE     256
 #define COVERFLOW_MAX_CENTER_SIZE  288
-#define COVERFLOW_CONTROL_SAFE_GAP 18
+#define COVERFLOW_CONTROL_SAFE_GAP 44
+#define COVERFLOW_ANIMATION_MS 240
+#define COVERFLOW_ANIMATION_FRAME_MS 16
+#define COVERFLOW_TEXTURE_CACHE 7
+
+#define D3D_SDK_VERSION 32
+#define D3DADAPTER_DEFAULT 0
+#define D3DDEVTYPE_HAL 1
+#define D3DCREATE_SOFTWARE_VERTEXPROCESSING 0x00000020UL
+#define D3DCREATE_HARDWARE_VERTEXPROCESSING 0x00000040UL
+#define D3DSWAPEFFECT_DISCARD 1
+#define D3DFMT_UNKNOWN 0
+#define D3DFMT_A8R8G8B8 21
+#define D3DMULTISAMPLE_NONE 0
+#define D3DPOOL_DEFAULT 0
+#define D3DPOOL_MANAGED 1
+#define D3DPOOL_SYSTEMMEM 2
+#define D3DUSAGE_RENDERTARGET 0x00000001UL
+#define D3DCLEAR_TARGET 0x00000001UL
+#define D3DPT_TRIANGLESTRIP 5
+#define D3DFVF_XYZ 0x0002UL
+#define D3DFVF_DIFFUSE 0x0040UL
+#define D3DFVF_TEX1 0x0100UL
+#define D3DTS_VIEW 2
+#define D3DTS_PROJECTION 3
+#define D3DTS_WORLD 256
+#define D3DRS_ZENABLE 7
+#define D3DRS_SRCBLEND 19
+#define D3DRS_DESTBLEND 20
+#define D3DRS_CULLMODE 22
+#define D3DRS_ALPHABLENDENABLE 27
+#define D3DRS_LIGHTING 137
+#define D3DBLEND_ONE 2
+#define D3DBLEND_INVSRCALPHA 6
+#define D3DCULL_NONE 1
+#define D3DTSS_COLOROP 1
+#define D3DTSS_COLORARG1 2
+#define D3DTSS_COLORARG2 3
+#define D3DTSS_ALPHAOP 4
+#define D3DTSS_ALPHAARG1 5
+#define D3DTSS_ALPHAARG2 6
+#define D3DTOP_MODULATE 4
+#define D3DTA_DIFFUSE 0
+#define D3DTA_TEXTURE 2
+#define D3DSAMP_MAGFILTER 5
+#define D3DSAMP_MINFILTER 6
+#define D3DSAMP_MIPFILTER 7
+#define D3DTEXF_NONE 0
+#define D3DTEXF_LINEAR 2
+#define D3DPRESENT_INTERVAL_IMMEDIATE 0x80000000UL
 
 #define TRANSPARENT_KEY RGB(1, 2, 3)
 
@@ -333,6 +383,49 @@ typedef DWORD (WINAPI *XInputGetStateFunction)(DWORD, XInputStateLite*);
 typedef HWND (WINAPI *GetForegroundWindowFunction)(void);
 typedef HWND (WINAPI *GetShellWindowFunction)(void);
 
+typedef struct D3DPresentParametersLite {
+    UINT BackBufferWidth;
+    UINT BackBufferHeight;
+    INT BackBufferFormat;
+    UINT BackBufferCount;
+    INT MultiSampleType;
+    DWORD MultiSampleQuality;
+    INT SwapEffect;
+    HWND hDeviceWindow;
+    BOOL Windowed;
+    BOOL EnableAutoDepthStencil;
+    INT AutoDepthStencilFormat;
+    DWORD Flags;
+    UINT FullScreen_RefreshRateInHz;
+    UINT PresentationInterval;
+} D3DPresentParametersLite;
+
+typedef struct D3DLockedRectLite {
+    INT Pitch;
+    void* pBits;
+} D3DLockedRectLite;
+
+typedef struct D3DMatrixLite {
+    float m[4][4];
+} D3DMatrixLite;
+
+typedef struct D3DVertexLite {
+    float x;
+    float y;
+    float z;
+    DWORD color;
+    float u;
+    float v;
+} D3DVertexLite;
+
+typedef void* (WINAPI *Direct3DCreate9Function)(UINT);
+
+typedef struct CoverFlowTextureSlot {
+    HICON icon;
+    void* texture;
+    DWORD stamp;
+} CoverFlowTextureSlot;
+
 static HINSTANCE g_instance;
 /* Forces a base relocation entry so Windows can randomize the x64 image. */
 static HINSTANCE* volatile g_relocationAnchor = &g_instance;
@@ -394,6 +487,28 @@ static WORD g_xinputPreviousButtons;
 static INT g_xinputPreviousDirection;
 static DWORD g_xinputNextRepeatTick;
 static INT g_coverflowIndex;
+static BOOL g_coverflowAnimating;
+static float g_coverflowAnimOffset;
+static DWORD g_coverflowAnimStartTick;
+
+static HMODULE g_d3d9Module;
+static Direct3DCreate9Function g_direct3DCreate9;
+static void* g_d3d9;
+static void* g_d3dDevice;
+static void* g_d3dRenderTarget;
+static void* g_d3dReadback;
+static INT g_d3dWidth;
+static INT g_d3dHeight;
+static CoverFlowTextureSlot g_coverflowTextures[COVERFLOW_TEXTURE_CACHE];
+static DWORD g_coverflowTextureStamp;
+static HDC g_coverflowFrameDc;
+static HBITMAP g_coverflowFrameBitmap;
+static HGDIOBJ g_coverflowFrameOldBitmap;
+static BYTE* g_coverflowFramePixels;
+static INT g_coverflowFrameWidth;
+static INT g_coverflowFrameHeight;
+static HFONT g_coverflowNameFont;
+static HFONT g_coverflowSideFont;
 
 static PointerAction g_pointerAction;
 static HitResult g_pressedItem;
@@ -452,6 +567,9 @@ static void coverflow_control_rects(HWND hwnd, RECT* left, RECT* select, RECT* r
 static void launch_shortcut(HitResult hit);
 static void show_widget_context_menu(HWND hwnd, POINT screenPoint);
 static BOOL get_monitor_work_area(HWND window, RECT* workArea);
+static void release_coverflow_d3d(void);
+static BOOL draw_coverflow_d3d(HDC target, INT width, INT height, float animationOffset);
+static float coverflow_current_animation_offset(void);
 
 /* CRT-free compiler support. */
 void* memcpy(void* destination, const void* source, SIZE_T count) {
