@@ -567,6 +567,7 @@ static void coverflow_control_rects(HWND hwnd, RECT* left, RECT* select, RECT* r
 static void launch_shortcut(HitResult hit);
 static void show_widget_context_menu(HWND hwnd, POINT screenPoint);
 static BOOL get_monitor_work_area(HWND window, RECT* workArea);
+static void release_coverflow_textures(void);
 static void release_coverflow_d3d(void);
 static BOOL draw_coverflow_d3d(HDC target, INT width, INT height, float animationOffset);
 static float coverflow_current_animation_offset(void);
