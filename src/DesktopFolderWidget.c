@@ -3508,7 +3508,6 @@ static void draw_coverflow(HDC target, INT width, INT height,
     RECT selectControl;
     RECT rightControl;
     RECT nameRect;
-    RECT folderRect;
     HGDIOBJ previousFont;
     UINT dpi = g_widget ? GetDpiForWindow(g_widget) : 96;
     float animationOffset = coverflow_current_animation_offset();
@@ -3538,6 +3537,7 @@ static void draw_coverflow(HDC target, INT width, INT height,
                            L"Add .lnk shortcuts from Settings to use CoverFlow.",
                            &message, DT_CENTER | DT_WORDBREAK | DT_NOPREFIX, muted, shadow);
         SelectObject(target, previousFont);
+        draw_coverflow_options_button(target, g_widget, label, shadow);
         if (g_config.coverflowShowControls) {
             draw_coverflow_controls(target, g_widget, label, shadow);
         }
@@ -3558,21 +3558,12 @@ static void draw_coverflow(HDC target, INT width, INT height,
         nameRect.right = width - scale_px(90, dpi);
         nameRect.bottom = controlsTop - scale_px(48, dpi);
         nameRect.top = nameRect.bottom - scale_px(34, dpi);
-        folderRect = nameRect;
-        folderRect.top = nameRect.bottom;
-        folderRect.bottom = controlsTop - scale_px(16, dpi);
-
         previousFont = SelectObject(target, g_coverflowNameFont ? g_coverflowNameFont : g_headerFont);
         draw_text_shadowed(target, item->name, &nameRect,
                            DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
                            heading, shadow);
-        if (g_config.showFolderNames && g_sections[selected.section].folder) {
-            SelectObject(target, g_coverflowSideFont ? g_coverflowSideFont : g_labelFont);
-            draw_text_shadowed(target, g_sections[selected.section].folder->name, &folderRect,
-                               DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
-                               muted, shadow);
-        }
         SelectObject(target, previousFont);
+        draw_coverflow_folder_header(target, width, selected, label, shadow);
     }
 
     /* Expanded 16:9 mode exposes a wider title browser: three labels on each side. */
@@ -3580,8 +3571,8 @@ static void draw_coverflow(HDC target, INT width, INT height,
                           int_min(controlsTop - scale_px(g_config.coverflowExpanded ? 132 : 118, dpi),
                                   height * (g_config.coverflowExpanded ? 58 : 64) / 100));
     previousFont = SelectObject(target, g_coverflowSideFont ? g_coverflowSideFont : g_labelFont);
-    {
-        INT sideDepth = g_config.coverflowExpanded ? 3 : 1;
+    if (g_config.coverflowSideLabels) {
+        INT sideDepth = g_config.coverflowExpanded ? 4 : 1;
         INT side;
         INT depth;
         for (side = -1; side <= 1; side += 2) {
@@ -3613,6 +3604,7 @@ static void draw_coverflow(HDC target, INT width, INT height,
     }
     SelectObject(target, previousFont);
 
+    draw_coverflow_options_button(target, g_widget, label, shadow);
     if (g_config.coverflowShowControls) {
         draw_coverflow_controls(target, g_widget, label, shadow);
     }
