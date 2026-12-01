@@ -1,33 +1,60 @@
-# Desktop Folder Widget v0.6.0
+# Desktop Folder Widget v0.9.0
 
-## Cambio principal
+## Real Direct3D CoverFlow
 
-La ventana de configuración fue rediseñada para ajustarse a pantallas pequeñas, escalado alto y uso táctil. Ya no se desborda fuera del monitor: se limita al área útil, respeta la barra de tareas y recalcula su distribución al cambiar DPI, resolución, orientación o tamaño.
+v0.9.0 replaces the software-only visual path used by CoverFlow with a real Direct3D 9 renderer while preserving the original native Win32 architecture.
 
-## Incluye
+- Direct3D 9 is loaded dynamically only while CoverFlow is active.
+- Grid does not load `d3d9.dll`.
+- Cards are rendered as real 3D textured geometry with perspective projection.
+- Side cards rotate in 3D around the Y axis and move through depth (Z).
+- GPU linear texture filtering is enabled.
+- A seven-slot texture cache keeps GPU memory bounded instead of storing every shortcut as a permanent GPU texture.
+- A software renderer remains as automatic fallback if Direct3D cannot initialize.
 
-- Cuatro páginas de configuración: Iconos, Texto y fondo, Uso y sonido y Carpetas.
-- Distribuciones ancha y compacta.
-- Botones y campos de mayor altura para pantalla táctil.
-- Configuración redimensionable y maximizable.
-- Botones Guardar y Cancelar permanentemente visibles.
-- Modo edición táctil mediante botón, pulsación prolongada, bandeja o `--edit`.
-- Fondo transparente o de color, formas de icono, blanco y negro, sombra, tipografía y animaciones opcionales.
-- Sonido WAV opcional y carga dinámica de la biblioteca multimedia.
-- Compatibilidad con configuraciones creadas desde v0.1 hasta v0.5.0.
+## CoverFlow animations
 
-## Actualización
+Navigation now animates between applications instead of jumping instantly.
 
-Cierra la versión anterior y sustituye `DesktopFolderWidget.exe`. Conserva `config.ini`, `Accesos` y `Sonidos` para mantener toda la configuración.
+- ~240 ms cubic smoothstep transition.
+- ~60 FPS timer exists only while a transition is running.
+- No permanent 60 FPS render loop.
+- Touch swipe, mouse wheel and XInput navigation use the same transition.
+- XInput polling remains optional and limited to CoverFlow.
 
-## Validación del ejecutable de referencia
+## Interface polish
+
+- Bottom controls are moved substantially farther above the monitor work-area edge.
+- New compact control panel with separate Left / A / Right targets.
+- The A button is visually emphasized.
+- The selected application name is always visible in CoverFlow, independently of Grid's ShowText setting.
+- Previous and next application names are displayed discreetly at the sides.
+- Folder/category name remains visible when enabled.
+- Layout continues to target 16:9 handheld screens and respects the Windows taskbar.
+
+## Resource model
+
+The application remains native C/Win32 and CRT-free.
+
+Direct3D is dynamically loaded through `LoadLibraryW("d3d9.dll")`; it is not a permanent import. GPU resources are released when returning to Grid, refreshing the shortcut model, destroying the widget or exiting.
+
+Permanent imports remain the original Windows libraries:
 
 ```text
-SHA-256: 9cc4c1e8dda161628daab2f36903eb11ead3175a93ae7d444f2701673691c4e3
-Tamaño: 111104 bytes
-Formato: PE32+ x86-64, Windows GUI
-UAC: asInvoker
-DPI: PerMonitorV2
+KERNEL32.dll
+USER32.dll
+GDI32.dll
+SHELL32.dll
+OLE32.dll
+ADVAPI32.dll
 ```
 
-El ejecutable no está firmado digitalmente. La prueba gráfica y táctil definitiva debe realizarse en Windows 11.
+## Compatibility
+
+Existing `config.ini`, shortcut folders, custom icons, WAV sounds, Grid settings, touch controls and XInput configuration remain compatible with v0.8.0.
+
+The software CoverFlow renderer from v0.8.0 remains available internally as fallback.
+
+## Validation boundary
+
+Windows x64 Release compilation, Clang static analysis, PE validation and packaging are checked by GitHub Actions. A physical Legion Go S is still required to confirm the final visual feel and controller/touch latency on the target display.

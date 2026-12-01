@@ -21,7 +21,7 @@ set "OUT=build\DesktopFolderWidget.exe"
 
 echo.
 echo ============================================================
-echo   Desktop Folder Widget v0.6.0 - compilacion nativa x64
+echo   Desktop Folder Widget v0.9.0 - compilacion nativa x64
 echo ============================================================
 echo.
 
