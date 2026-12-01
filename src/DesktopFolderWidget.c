@@ -1550,6 +1550,7 @@ static void update_xinput_polling(void) {
         }
     } else {
         release_xinput_engine();
+        if (g_config.viewMode != VIEW_COVERFLOW) release_coverflow_d3d();
     }
 }
 
@@ -1658,6 +1659,7 @@ cleanup:
 static void destroy_sections(void) {
     INT sectionIndex;
     stop_icon_animation();
+    release_coverflow_textures();
     if (!g_sections) {
         g_sectionCount = 0;
         return;
@@ -6282,6 +6284,12 @@ static LRESULT CALLBACK WidgetProc(HWND hwnd, UINT message, WPARAM wParam, LPARA
                 set_edit_mode(TRUE);
                 return 0;
             }
+            if (wParam == TIMER_COVERFLOW_ANIMATION) {
+                (void)coverflow_current_animation_offset();
+                InvalidateRect(hwnd, NULL, FALSE);
+                if (!g_coverflowAnimating) KillTimer(hwnd, TIMER_COVERFLOW_ANIMATION);
+                return 0;
+            }
             if (wParam == TIMER_ICON_ANIMATION) {
                 if (!g_animationActive) {
                     KillTimer(hwnd, TIMER_ICON_ANIMATION);
@@ -6469,13 +6477,17 @@ static LRESULT CALLBACK WidgetProc(HWND hwnd, UINT message, WPARAM wParam, LPARA
 
         case WM_NCDESTROY:
             KillTimer(hwnd, TIMER_LONG_PRESS);
+            KillTimer(hwnd, TIMER_COVERFLOW_ANIMATION);
             stop_icon_animation();
+            release_coverflow_d3d();
             if (g_editOverlay && IsWindow(g_editOverlay)) DestroyWindow(g_editOverlay);
             if (g_coverflowCapture && IsWindow(g_coverflowCapture)) DestroyWindow(g_coverflowCapture);
             if (g_background && IsWindow(g_background)) DestroyWindow(g_background);
             destroy_sections();
             if (g_headerFont) { DeleteObject(g_headerFont); g_headerFont = NULL; }
             if (g_labelFont) { DeleteObject(g_labelFont); g_labelFont = NULL; }
+            if (g_coverflowNameFont) { DeleteObject(g_coverflowNameFont); g_coverflowNameFont = NULL; }
+            if (g_coverflowSideFont) { DeleteObject(g_coverflowSideFont); g_coverflowSideFont = NULL; }
             if (g_widget == hwnd) g_widget = NULL;
             g_desktopHost = NULL;
             if (!g_exiting && g_controller) SetTimer(g_controller, TIMER_REATTACH, 1200, NULL);
