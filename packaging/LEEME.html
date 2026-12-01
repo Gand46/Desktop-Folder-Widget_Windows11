@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Desktop Folder Widget v0.8.0</title>
+<title>Desktop Folder Widget v0.9.0</title>
 <style>
 :root{color-scheme:light dark;--bg:#101318;--panel:#181d25;--text:#eef2f7;--muted:#aeb7c3;--accent:#2289e6;--ok:#1c9958;--line:#303846}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 "Segoe UI",Arial,sans-serif}
@@ -13,7 +13,7 @@ main{max-width:980px;margin:auto;padding:36px 22px 64px}h1{font-size:2rem;margin
 </head>
 <body><main>
 <span class="badge">Windows 11 x64</span>
-<h1>Desktop Folder Widget v0.8.0</h1>
+<h1>Desktop Folder Widget v0.9.0</h1>
 <p class="lead">Lanzador nativo, portable y de bajo consumo, con configuración adaptable para la pantalla táctil de una Legion Go S.</p>
 <h2>Configuración que se ajusta a la pantalla</h2>
 <div class="grid">
@@ -24,12 +24,12 @@ main{max-width:980px;margin:auto;padding:36px 22px 64px}h1{font-size:2rem;margin
 </div>
 <p class="note">La interfaz de configuración solo existe mientras está abierta. Al cerrarla se destruyen sus ventanas y fuentes, por lo que no añade consumo permanente al widget.</p>
 
-<h2>CoverFlow 3D v0.8.0</h2>
+<h2>CoverFlow Direct3D v0.9.0</h2>
 <div class="grid">
-<section class="card"><span class="badge ok">3D</span><h3>Perspectiva ligera</h3><p>Las carátulas laterales se proyectan como trapecios para simular profundidad sin un motor 3D pesado.</p></section>
-<section class="card"><span class="badge ok">Calidad</span><h3>Filtrado bilineal</h3><p>CoverFlow solicita iconos de hasta 256 px y usa interpolación bilineal al escalarlos.</p></section>
+<section class="card"><span class="badge ok">3D</span><h3>Perspectiva ligera</h3><p>Las carátulas se renderizan como geometría 3D real con Direct3D 9, perspectiva y rotación sobre el eje Y. Direct3D se carga solo al usar CoverFlow.</p></section>
+<section class="card"><span class="badge ok">Calidad</span><h3>Filtrado bilineal</h3><p>CoverFlow solicita iconos de hasta 256 px y usa filtrado lineal de la GPU. La navegación anima la transición durante unos 240 ms.</p></section>
 <section class="card"><span class="badge ok">16:9</span><h3>Diseño para handheld</h3><p>La geometría está ajustada para pantallas 16:9 como la Legion Go S.</p></section>
-<section class="card"><span class="badge ok">Safe area</span><h3>Barra de tareas</h3><p>Los controles inferiores se colocan dentro del área útil del monitor para que Windows no los oculte.</p></section>
+<section class="card"><span class="badge ok">Safe area</span><h3>Barra de tareas</h3><p>Los controles inferiores se elevan aún más dentro del área útil del monitor; el botón A queda destacado y los nombres de las aplicaciones permanecen visibles.</p></section>
 </div>
 <h2>Modo edición sin teclado</h2>
 <div class="grid">
