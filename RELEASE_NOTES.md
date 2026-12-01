@@ -1,60 +1,69 @@
-# Desktop Folder Widget v0.9.0
+# Desktop Folder Widget v0.10.0
 
-## Real Direct3D CoverFlow
+## CoverFlow 3D options menu
 
-v0.9.0 replaces the software-only visual path used by CoverFlow with a real Direct3D 9 renderer while preserving the original native Win32 architecture.
+v0.10.0 adds a touch-friendly **3D ⋮** menu in the upper-left corner of CoverFlow. Changes apply immediately and are stored in `config.ini`.
 
-- Direct3D 9 is loaded dynamically only while CoverFlow is active.
-- Grid does not load `d3d9.dll`.
-- Cards are rendered as real 3D textured geometry with perspective projection.
-- Side cards rotate in 3D around the Y axis and move through depth (Z).
-- GPU linear texture filtering is enabled.
-- A seven-slot texture cache keeps GPU memory bounded instead of storing every shortcut as a permanent GPU texture.
-- A software renderer remains as automatic fallback if Direct3D cannot initialize.
+Available options:
 
-## CoverFlow animations
+- Show / hide navigation controls.
+- Expanded 16:9 layout.
+- Cover reflections.
+- Side application titles.
+- Deep 3D perspective.
+- XInput navigation.
+- Animation speed: Fast, Smooth or Cinematic.
+- Reset 3D options.
 
-Navigation now animates between applications instead of jumping instantly.
+## Expanded 16:9 mode
 
-- ~240 ms cubic smoothstep transition.
-- ~60 FPS timer exists only while a transition is running.
-- No permanent 60 FPS render loop.
-- Touch swipe, mouse wheel and XInput navigation use the same transition.
-- XInput polling remains optional and limited to CoverFlow.
+Expanded mode is designed for handheld 16:9 screens.
 
-## Interface polish
+- Up to four neighboring covers can be shown on each side.
+- Up to four application titles are shown on each side when side titles are enabled.
+- Spacing and depth are compressed to use horizontal screen space more effectively.
+- The selected title remains centered and always visible.
 
-- Bottom controls are moved substantially farther above the monitor work-area edge.
-- New compact control panel with separate Left / A / Right targets.
-- The A button is visually emphasized.
-- The selected application name is always visible in CoverFlow, independently of Grid's ShowText setting.
-- Previous and next application names are displayed discreetly at the sides.
-- Folder/category name remains visible when enabled.
-- Layout continues to target 16:9 handheld screens and respects the Windows taskbar.
+## Current folder header
 
-## Resource model
+The folder/category containing the selected shortcut is always shown in the upper-right corner while using CoverFlow.
 
-The application remains native C/Win32 and CRT-free.
+If the touch edit button is enabled, the folder title automatically reserves enough space so the two controls do not overlap.
 
-Direct3D is dynamically loaded through `LoadLibraryW("d3d9.dll")`; it is not a permanent import. GPU resources are released when returning to Grid, refreshing the shortcut model, destroying the widget or exiting.
+## Optional reflections
 
-Permanent imports remain the original Windows libraries:
+Cover reflections are rendered by Direct3D using the same GPU texture already loaded for the cover.
 
-```text
-KERNEL32.dll
-USER32.dll
-GDI32.dll
-SHELL32.dll
-OLE32.dll
-ADVAPI32.dll
-```
+- The reflection is vertically mirrored.
+- Alpha fades from the cover edge toward transparency.
+- No second permanent texture is allocated.
+- The option can be toggled instantly from the 3D menu.
+
+## Resource behavior
+
+Grid remains unchanged and does not load Direct3D.
+
+CoverFlow still loads `d3d9.dll` dynamically. The expanded layout uses a bounded nine-texture cache. Reflection reuses those textures and the animation timer exists only while a transition is active.
+
+The software renderer remains available as fallback if Direct3D initialization fails.
 
 ## Compatibility
 
-Existing `config.ini`, shortcut folders, custom icons, WAV sounds, Grid settings, touch controls and XInput configuration remain compatible with v0.8.0.
+Existing folders, shortcuts, custom icons, WAV sounds, Grid settings, touch controls and XInput configuration remain compatible.
 
-The software CoverFlow renderer from v0.8.0 remains available internally as fallback.
+New optional configuration keys:
+
+```ini
+CoverFlowShowControls=1
+CoverFlowExpanded=0
+CoverFlowReflection=1
+CoverFlowSideLabels=1
+CoverFlowDeep=0
+CoverFlowAnimationSpeed=1
+```
+
+Animation speed values: 0 = Fast, 1 = Smooth, 2 = Cinematic.
 
 ## Validation boundary
 
-Windows x64 Release compilation, Clang static analysis, PE validation and packaging are checked by GitHub Actions. A physical Legion Go S is still required to confirm the final visual feel and controller/touch latency on the target display.
+Windows x64 Release compilation, Clang static analysis, PE validation and packaging are checked by GitHub Actions. Final visual tuning and physical touch/controller feel must still be confirmed on the Legion Go S.
