@@ -3309,7 +3309,9 @@ static void draw_coverflow_fallback(HDC target, INT width, INT controlsTop,
     INT imageTop;
     INT availableHeight = int_max(scale_px(160, dpi), controlsTop - scale_px(26, dpi));
     INT order;
-    static const INT drawOrder[5] = { -2, 2, -1, 1, 0 };
+    static const INT drawOrder[9] = { -4, 4, -3, 3, -2, 2, -1, 1, 0 };
+    INT orderStart = g_config.coverflowExpanded ? 0 : 4;
+    INT orderCount = g_config.coverflowExpanded ? 9 : 5;
     (void)animationOffset;
     if (total <= 0) return;
     centerSize = int_min(scale_px(COVERFLOW_MAX_CENTER_SIZE, dpi),
@@ -3317,8 +3319,8 @@ static void draw_coverflow_fallback(HDC target, INT width, INT controlsTop,
     centerSize = int_max(scale_px(112, dpi), centerSize);
     imageTop = int_max(scale_px(12, dpi),
                        (availableHeight - centerSize - scale_px(42, dpi)) / 2);
-    for (order = 0; order < 5; ++order) {
-        INT slot = drawOrder[order];
+    for (order = 0; order < orderCount; ++order) {
+        INT slot = drawOrder[orderStart + order];
         INT flat = g_coverflowIndex + slot;
         HitResult hit;
         INT absSlot = int_abs(slot);
@@ -3346,12 +3348,18 @@ static void draw_coverflow_fallback(HDC target, INT width, INT controlsTop,
             offset = centerSize * 74 / 100;
             perspective = 36;
             opacity = 228;
-        } else {
+        } else if (absSlot == 2) {
             cardHeight = centerSize * 59 / 100;
             cardWidth = centerSize * 35 / 100;
             offset = centerSize * 108 / 100;
             perspective = 48;
             opacity = 176;
+        } else {
+            cardHeight = centerSize * int_max(38, 54 - absSlot * 4) / 100;
+            cardWidth = centerSize * int_max(22, 31 - absSlot * 2) / 100;
+            offset = centerSize * (112 + (absSlot - 2) * 30) / 100;
+            perspective = 52;
+            opacity = (BYTE)int_max(100, 170 - absSlot * 18);
         }
         x = centerX + (slot < 0 ? -offset : offset) - cardWidth / 2;
         y = imageTop + (centerSize - cardHeight) / 2 + absSlot * scale_px(7, dpi);
@@ -3386,10 +3394,17 @@ static void draw_coverflow(HDC target, INT width, INT height,
     float animationOffset = coverflow_current_animation_offset();
     BOOL d3dDrawn = FALSE;
 
-    coverflow_control_rects(g_widget, &leftControl, &selectControl, &rightControl);
-    controlsTop = leftControl.top;
     safeBottom = coverflow_safe_bottom(g_widget);
-    if (controlsTop <= 0) controlsTop = safeBottom - scale_px(104, dpi);
+    if (g_config.coverflowShowControls) {
+        coverflow_control_rects(g_widget, &leftControl, &selectControl, &rightControl);
+        controlsTop = leftControl.top;
+        if (controlsTop <= 0) controlsTop = safeBottom - scale_px(104, dpi);
+    } else {
+        memset(&leftControl, 0, sizeof(leftControl));
+        memset(&selectControl, 0, sizeof(selectControl));
+        memset(&rightControl, 0, sizeof(rightControl));
+        controlsTop = safeBottom - scale_px(18, dpi);
+    }
 
     if (total <= 0) {
         RECT title = {18, 24, width - 18, 24 + g_headerAreaHeight};
@@ -3403,7 +3418,9 @@ static void draw_coverflow(HDC target, INT width, INT height,
                            L"Add .lnk shortcuts from Settings to use CoverFlow.",
                            &message, DT_CENTER | DT_WORDBREAK | DT_NOPREFIX, muted, shadow);
         SelectObject(target, previousFont);
-        draw_coverflow_controls(target, g_widget, label, shadow);
+        if (g_config.coverflowShowControls) {
+            draw_coverflow_controls(target, g_widget, label, shadow);
+        }
         return;
     }
 
@@ -3438,34 +3455,47 @@ static void draw_coverflow(HDC target, INT width, INT height,
         SelectObject(target, previousFont);
     }
 
-    /* Nearest neighbors get small labels to make browsing clearer without cluttering the center. */
+    /* Expanded 16:9 mode exposes a wider title browser: three labels on each side. */
     neighborTop = int_max(scale_px(18, dpi),
-                          int_min(controlsTop - scale_px(118, dpi), height * 64 / 100));
+                          int_min(controlsTop - scale_px(g_config.coverflowExpanded ? 132 : 118, dpi),
+                                  height * (g_config.coverflowExpanded ? 58 : 64) / 100));
     previousFont = SelectObject(target, g_coverflowSideFont ? g_coverflowSideFont : g_labelFont);
-    for (index = -1; index <= 1; index += 2) {
-        INT flat = g_coverflowIndex + index;
-        HitResult hit;
-        RECT sideRect;
-        while (flat < 0) flat += total;
-        while (flat >= total) flat -= total;
-        hit = coverflow_hit_from_index(flat);
-        if (!hit_valid(hit)) continue;
-        if (index < 0) {
-            sideRect.left = scale_px(12, dpi);
-            sideRect.right = width * 34 / 100;
-        } else {
-            sideRect.left = width * 66 / 100;
-            sideRect.right = width - scale_px(12, dpi);
+    {
+        INT sideDepth = g_config.coverflowExpanded ? 3 : 1;
+        INT side;
+        INT depth;
+        for (side = -1; side <= 1; side += 2) {
+            for (depth = 1; depth <= sideDepth; ++depth) {
+                INT relative = side * depth;
+                INT flat = g_coverflowIndex + relative;
+                HitResult hit;
+                RECT sideRect;
+                INT rowHeight = scale_px(g_config.coverflowExpanded ? 25 : 28, dpi);
+                INT rowGap = scale_px(3, dpi);
+                while (flat < 0) flat += total;
+                while (flat >= total) flat -= total;
+                hit = coverflow_hit_from_index(flat);
+                if (!hit_valid(hit)) continue;
+                if (side < 0) {
+                    sideRect.left = scale_px(10, dpi);
+                    sideRect.right = width * 35 / 100;
+                } else {
+                    sideRect.left = width * 65 / 100;
+                    sideRect.right = width - scale_px(10, dpi);
+                }
+                sideRect.top = neighborTop + (depth - 1) * (rowHeight + rowGap);
+                sideRect.bottom = sideRect.top + rowHeight;
+                draw_text_shadowed(target, g_sections[hit.section].items[hit.item].name, &sideRect,
+                                   DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+                                   depth == 1 ? label : muted, shadow);
+            }
         }
-        sideRect.top = neighborTop;
-        sideRect.bottom = neighborTop + scale_px(28, dpi);
-        draw_text_shadowed(target, g_sections[hit.section].items[hit.item].name, &sideRect,
-                           DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
-                           muted, shadow);
     }
     SelectObject(target, previousFont);
 
-    draw_coverflow_controls(target, g_widget, label, shadow);
+    if (g_config.coverflowShowControls) {
+        draw_coverflow_controls(target, g_widget, label, shadow);
+    }
 }
 
 static void draw_widget(HDC target, INT width, INT height) {
