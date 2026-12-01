@@ -2787,8 +2787,8 @@ static BOOL draw_coverflow_d3d(HDC target, INT width, INT height, float animatio
     address = d3d_method(g_d3dDevice, 65); setTexture = NULL; memcpy(&setTexture, &address, sizeof(setTexture));
     address = d3d_method(g_d3dDevice, 67); setTextureStageState = NULL; memcpy(&setTextureStageState, &address, sizeof(setTextureStageState));
     address = d3d_method(g_d3dDevice, 69); setSamplerState = NULL; memcpy(&setSamplerState, &address, sizeof(setSamplerState));
-    address = d3d_method(g_d3dDevice, 90); setFVF = NULL; memcpy(&setFVF, &address, sizeof(setFVF));
-    address = d3d_method(g_d3dDevice, 84); drawPrimitiveUP = NULL; memcpy(&drawPrimitiveUP, &address, sizeof(drawPrimitiveUP));
+    address = d3d_method(g_d3dDevice, 89); setFVF = NULL; memcpy(&setFVF, &address, sizeof(setFVF));
+    address = d3d_method(g_d3dDevice, 83); drawPrimitiveUP = NULL; memcpy(&drawPrimitiveUP, &address, sizeof(drawPrimitiveUP));
     address = d3d_method(g_d3dDevice, 32); getRenderTargetData = NULL; memcpy(&getRenderTargetData, &address, sizeof(getRenderTargetData));
     address = d3d_method(g_d3dReadback, 13); lockSurface = NULL; memcpy(&lockSurface, &address, sizeof(lockSurface));
     address = d3d_method(g_d3dReadback, 14); unlockSurface = NULL; memcpy(&unlockSurface, &address, sizeof(unlockSurface));
