@@ -256,6 +256,9 @@
 #define CSTR_GREATER_THAN 3
 
 #define PTR_FROM_ID(id) ((HMENU)(ULONG_PTR)(id))
+#ifndef DT_RIGHT
+#define DT_RIGHT 0x00000002L
+#endif
 
 static const GUID CLSID_ShellLink_Value = {
     0x00021401UL, 0x0000, 0x0000, {0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}
@@ -3306,6 +3309,55 @@ static void draw_edit_mode_frame(HDC target, INT width, INT height) {
     SelectObject(target, previous);
     DeleteObject(gripPen);
     DeleteObject(accentBrush);
+}
+
+static void draw_coverflow_options_button(HDC target, HWND hwnd,
+                                         COLORREF label, COLORREF shadow) {
+    RECT area;
+    RECT text;
+    UINT dpi = hwnd ? GetDpiForWindow(hwnd) : 96;
+    HBRUSH brush;
+    HPEN pen;
+    HGDIOBJ previousBrush;
+    HGDIOBJ previousPen;
+    HGDIOBJ previousFont;
+    coverflow_options_rect(hwnd, &area);
+    brush = CreateSolidBrush(RGB(28, 32, 38));
+    pen = CreatePen(PS_SOLID, int_max(1, scale_px(1, dpi)), RGB(106, 116, 132));
+    previousBrush = SelectObject(target, brush);
+    previousPen = SelectObject(target, pen);
+    RoundRect(target, area.left, area.top, area.right, area.bottom,
+              scale_px(16, dpi), scale_px(16, dpi));
+    SelectObject(target, previousPen);
+    SelectObject(target, previousBrush);
+    DeleteObject(pen);
+    DeleteObject(brush);
+    text = area;
+    previousFont = SelectObject(target, g_coverflowSideFont ? g_coverflowSideFont : g_labelFont);
+    draw_text_shadowed(target, L"3D \u22EE", &text,
+                       DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+                       label, shadow);
+    SelectObject(target, previousFont);
+}
+
+static void draw_coverflow_folder_header(HDC target, INT width, HitResult selected,
+                                         COLORREF label, COLORREF shadow) {
+    RECT area;
+    UINT dpi = g_widget ? GetDpiForWindow(g_widget) : 96;
+    HGDIOBJ previousFont;
+    LPCWSTR folderName;
+    if (!hit_valid(selected) || selected.section >= g_sectionCount) return;
+    if (!g_sections[selected.section].folder || !g_sections[selected.section].folder->name) return;
+    folderName = g_sections[selected.section].folder->name;
+    area.left = int_max(width / 2, width - scale_px(360, dpi));
+    area.right = width - scale_px(18, dpi);
+    area.top = scale_px(14, dpi);
+    area.bottom = area.top + scale_px(38, dpi);
+    previousFont = SelectObject(target, g_coverflowNameFont ? g_coverflowNameFont : g_headerFont);
+    draw_text_shadowed(target, folderName, &area,
+                       DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+                       label, shadow);
+    SelectObject(target, previousFont);
 }
 
 static void draw_coverflow_controls(HDC target, HWND hwnd,
