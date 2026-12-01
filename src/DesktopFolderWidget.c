@@ -94,6 +94,8 @@
 #define IDC_SHOW_TRAY_ICON 1042
 #define IDC_VIEW_MODE 1043
 #define IDC_XINPUT_ENABLED 1044
+#define IDC_COVERFLOW_CONTROLS 1045
+#define IDC_COVERFLOW_EXPANDED 1046
 #define IDC_PAGE_ICONS 1050
 #define IDC_PAGE_TEXT_BACKGROUND 1051
 #define IDC_PAGE_BEHAVIOR 1052
@@ -185,7 +187,7 @@
 #define COVERFLOW_CONTROL_SAFE_GAP 44
 #define COVERFLOW_ANIMATION_MS 240
 #define COVERFLOW_ANIMATION_FRAME_MS 16
-#define COVERFLOW_TEXTURE_CACHE 7
+#define COVERFLOW_TEXTURE_CACHE 9
 
 #define D3D_SDK_VERSION 32
 #define D3DADAPTER_DEFAULT 0
@@ -271,6 +273,8 @@ typedef struct AppConfig {
     BOOL showTrayIcon;
     INT viewMode;
     BOOL xinputEnabled;
+    BOOL coverflowShowControls;
+    BOOL coverflowExpanded;
     WCHAR fontName[LF_FACESIZE];
     INT fontSize;
     INT fontWeight;
@@ -1039,6 +1043,8 @@ static void config_defaults(AppConfig* config) {
     config->showTrayIcon = TRUE;
     config->viewMode = VIEW_GRID;
     config->xinputEnabled = TRUE;
+    config->coverflowShowControls = TRUE;
+    config->coverflowExpanded = FALSE;
     wcopy_to(config->fontName, LF_FACESIZE, L"Segoe UI");
     config->fontSize = 9;
     config->fontWeight = FW_NORMAL;
@@ -1083,6 +1089,8 @@ static BOOL config_clone(AppConfig* destination, const AppConfig* source) {
     destination->showTrayIcon = source->showTrayIcon;
     destination->viewMode = source->viewMode;
     destination->xinputEnabled = source->xinputEnabled;
+    destination->coverflowShowControls = source->coverflowShowControls;
+    destination->coverflowExpanded = source->coverflowExpanded;
     if (!destination->soundFile) {
         config_free(destination);
         return FALSE;
@@ -1168,6 +1176,8 @@ static void save_config(void) {
     write_ini_int(L"General", L"ShowTrayIcon", g_config.showTrayIcon ? 1 : 0);
     write_ini_int(L"General", L"ViewMode", g_config.viewMode);
     write_ini_int(L"General", L"XInputEnabled", g_config.xinputEnabled ? 1 : 0);
+    write_ini_int(L"General", L"CoverFlowShowControls", g_config.coverflowShowControls ? 1 : 0);
+    write_ini_int(L"General", L"CoverFlowExpanded", g_config.coverflowExpanded ? 1 : 0);
     WritePrivateProfileStringW(L"General", L"FontName", g_config.fontName, g_iniPath);
     write_ini_int(L"General", L"FontSize", g_config.fontSize);
     write_ini_int(L"General", L"FontWeight", g_config.fontWeight);
@@ -1227,6 +1237,8 @@ static void load_config(void) {
     loaded.showTrayIcon = GetPrivateProfileIntW(L"General", L"ShowTrayIcon", 1, g_iniPath) != 0;
     loaded.viewMode = int_clamp((INT)GetPrivateProfileIntW(L"General", L"ViewMode", VIEW_GRID, g_iniPath), VIEW_GRID, VIEW_MAX);
     loaded.xinputEnabled = GetPrivateProfileIntW(L"General", L"XInputEnabled", 1, g_iniPath) != 0;
+    loaded.coverflowShowControls = GetPrivateProfileIntW(L"General", L"CoverFlowShowControls", 1, g_iniPath) != 0;
+    loaded.coverflowExpanded = GetPrivateProfileIntW(L"General", L"CoverFlowExpanded", 0, g_iniPath) != 0;
     {
         WCHAR* soundFile = read_ini_string(L"General", L"SoundFile", L"Sonidos\\Abrir.wav");
         WCHAR* trimmedSound = wtrim_dup(soundFile ? soundFile : L"");
@@ -4510,6 +4522,8 @@ static INT settings_control_page(INT id) {
         case IDC_LBL_VIEW_MODE:
         case IDC_VIEW_MODE:
         case IDC_XINPUT_ENABLED:
+        case IDC_COVERFLOW_CONTROLS:
+        case IDC_COVERFLOW_EXPANDED:
             return SETTINGS_PAGE_ICONS;
 
         case IDC_LBL_FONT:
@@ -5300,6 +5314,8 @@ static BOOL read_settings_controls(HWND window, SettingsState* state) {
     state->config.showTrayIcon = get_checkbox(window, IDC_SHOW_TRAY_ICON);
     state->config.viewMode = int_clamp(combo_selection(window, IDC_VIEW_MODE, VIEW_GRID), VIEW_GRID, VIEW_MAX);
     state->config.xinputEnabled = get_checkbox(window, IDC_XINPUT_ENABLED);
+    state->config.coverflowShowControls = get_checkbox(window, IDC_COVERFLOW_CONTROLS);
+    state->config.coverflowExpanded = get_checkbox(window, IDC_COVERFLOW_EXPANDED);
     state->config.fontSize = fontSize;
     state->config.theme = int_clamp(combo_selection(window, IDC_THEME, THEME_TRANSPARENT), THEME_CUSTOM, THEME_MAX);
     state->config.iconShape = int_clamp(combo_selection(window, IDC_ICON_SHAPE, ICON_SHAPE_ORIGINAL),
