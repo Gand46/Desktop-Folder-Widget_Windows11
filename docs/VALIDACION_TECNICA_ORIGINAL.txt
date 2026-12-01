@@ -1,55 +1,49 @@
-DESKTOP FOLDER WIDGET v0.9.0 — VALIDACIÓN TÉCNICA
-=================================================
-
-OBJETIVO
---------
-Convertir CoverFlow en un renderer 3D real con animaciones suaves, mejorar la
-legibilidad de nombres y controles y conservar el bajo consumo del modo Grid.
+DESKTOP FOLDER WIDGET v0.10.0 — VALIDACIÓN TÉCNICA
+==================================================
 
 IMPLEMENTACIÓN
 --------------
-- C nativo Win32 x64, sin .NET, Electron, WebView ni CRT externa.
-- Grid conserva el renderer GDI original.
-- CoverFlow carga d3d9.dll dinámicamente mediante LoadLibraryW.
-- Direct3D no forma parte de la tabla de importaciones permanentes.
-- Las carátulas son quads 3D texturizados con coordenadas XYZ.
-- La proyección en perspectiva y la rotación Y se ejecutan en Direct3D.
-- Filtrado lineal de textura habilitado en GPU.
-- Caché GPU acotada a siete texturas de 256 x 256.
-- Renderer por software v0.8 conservado como fallback.
-- Transición smoothstep de aproximadamente 240 ms.
-- Temporizador de 16 ms solo mientras la transición está activa.
-- Sin bucle gráfico permanente de 60 FPS.
-- Nombres de aplicaciones siempre visibles en CoverFlow.
-- Nombres laterales discretos para anterior/siguiente.
-- Controles elevados respecto del borde seguro de la barra de tareas.
-- XInput continúa siendo opcional y dinámico.
+- C nativo Win32 x64 y CRT-free.
+- Grid conserva la ruta GDI ligera.
+- CoverFlow usa Direct3D 9 cargado dinámicamente.
+- Menú 3D táctil propio para opciones de visualización.
+- Controles inferiores ocultables.
+- Layout expandido 16:9 con hasta cuatro elementos por lado.
+- Reflejo Direct3D opcional reutilizando la textura de la carátula.
+- Reflejo vertical con alfa decreciente; sin textura duplicada permanente.
+- Títulos laterales opcionales.
+- Perspectiva profunda opcional.
+- Tres duraciones de transición: Fast, Smooth y Cinematic.
+- Nombre de carpeta actual en esquina superior derecha.
+- Reserva automática de espacio para el botón táctil de edición.
+- XInput continúa siendo opcional y cargado dinámicamente.
+- Renderer software conservado como fallback.
 
-COMPILACIÓN
------------
+CONFIGURACIÓN NUEVA
+-------------------
+CoverFlowShowControls
+CoverFlowExpanded
+CoverFlowReflection
+CoverFlowSideLabels
+CoverFlowDeep
+CoverFlowAnimationSpeed
+
+RECURSOS
+--------
+- Caché Direct3D acotada a nueve texturas.
+- Reflejo reutiliza la textura ya cargada.
+- No existe bucle gráfico permanente de 60 FPS.
+- El temporizador de 16 ms solo funciona durante una transición.
+- Grid no carga d3d9.dll.
+
+VALIDACIÓN CI
+-------------
 - Windows x64 Release.
 - MSVC C11 /O1 /W4 /WX.
 - Clang static analysis.
-- /nodefaultlib.
-- _fltused definido localmente para conservar el ejecutable CRT-free al usar float.
-- UAC asInvoker.
-- DPI PerMonitorV2.
-- longPathAware.
+- PE e imports inspeccionados.
+- Empaquetado portable verificado.
 
-IMPORTACIONES PERMANENTES ESPERADAS
------------------------------------
-KERNEL32.dll
-USER32.dll
-GDI32.dll
-SHELL32.dll
-OLE32.dll
-ADVAPI32.dll
-
-d3d9.dll se carga dinámicamente solo en CoverFlow.
-XInput se carga dinámicamente solo cuando está habilitado en CoverFlow.
-
-LÍMITE DE VALIDACIÓN
---------------------
-CI verifica compilación, análisis estático, PE, manifiesto, imports y empaquetado.
-La percepción final de profundidad, fluidez, calidad visual, touch y mando requiere
-validación física en la Legion Go S.
+LÍMITE
+------
+La calidad visual y sensación táctil/XInput final requieren comprobación física en la Legion Go S.
