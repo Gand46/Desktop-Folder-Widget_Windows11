@@ -1,5 +1,21 @@
 # Change log
 
+## v0.10.0
+
+- Added a touch-accessible 3D options menu.
+- Added hideable CoverFlow navigation controls.
+- Added expanded 16:9 layout with up to four neighboring covers and titles per side.
+- Added optional Direct3D cover reflections with alpha fade.
+- Added optional side titles.
+- Added optional deep 3D perspective.
+- Added Fast / Smooth / Cinematic CoverFlow animation speeds.
+- Added XInput toggle to the CoverFlow menu.
+- Added current folder/category name in the upper-right corner.
+- Folder header automatically avoids the touch edit button.
+- Preserved Grid behavior, dynamic Direct3D loading and the software fallback.
+
+# Change log
+
 ## v0.9.0
 
 - Added a real dynamically loaded Direct3D 9 renderer for CoverFlow.
