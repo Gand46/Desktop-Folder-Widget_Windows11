@@ -3350,7 +3350,7 @@ static void draw_coverflow_folder_header(HDC target, INT width, HitResult select
     if (!g_sections[selected.section].folder || !g_sections[selected.section].folder->name) return;
     folderName = g_sections[selected.section].folder->name;
     area.left = int_max(width / 2, width - scale_px(360, dpi));
-    area.right = width - scale_px(18, dpi);
+    area.right = width - scale_px(g_config.showEditButton ? (EDIT_BUTTON_HIT_LOGICAL + 14) : 18, dpi);
     area.top = scale_px(14, dpi);
     area.bottom = area.top + scale_px(38, dpi);
     previousFont = SelectObject(target, g_coverflowNameFont ? g_coverflowNameFont : g_headerFont);
