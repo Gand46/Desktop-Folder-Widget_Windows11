@@ -1,7 +1,7 @@
 #include "winlite.h"
 
 /*
-   Desktop Folder Widget v0.9.0
+   Desktop Folder Widget v0.10.0
    Native Win32, x64, no CRT, no .NET, no Rainmeter, no Electron.
    Adds touch-first edit access for handheld PCs plus an optional transparent CoverFlow
    view with touch navigation and low-frequency XInput support. XInput is polled only
@@ -3566,7 +3566,7 @@ static void draw_coverflow(HDC target, INT width, INT height,
         draw_coverflow_folder_header(target, width, selected, label, shadow);
     }
 
-    /* Expanded 16:9 mode exposes a wider title browser: three labels on each side. */
+    /* Expanded 16:9 mode exposes a wider title browser: four labels on each side. */
     neighborTop = int_max(scale_px(18, dpi),
                           int_min(controlsTop - scale_px(g_config.coverflowExpanded ? 132 : 118, dpi),
                                   height * (g_config.coverflowExpanded ? 58 : 64) / 100));
