@@ -1,4 +1,64 @@
-# Historial de cambios
+# Change log
+
+## v0.10.0
+
+- Added a touch-accessible 3D options menu.
+- Added hideable CoverFlow navigation controls.
+- Added expanded 16:9 layout with up to four neighboring covers and titles per side.
+- Added optional Direct3D cover reflections with alpha fade.
+- Added optional side titles.
+- Added optional deep 3D perspective.
+- Added Fast / Smooth / Cinematic CoverFlow animation speeds.
+- Added XInput toggle to the CoverFlow menu.
+- Added current folder/category name in the upper-right corner.
+- Folder header automatically avoids the touch edit button.
+- Preserved Grid behavior, dynamic Direct3D loading and the software fallback.
+
+# Change log
+
+## v0.9.0
+
+- Added a real dynamically loaded Direct3D 9 renderer for CoverFlow.
+- Added GPU perspective projection and Y-axis rotation for cover cards.
+- Added GPU linear texture filtering.
+- Added ~240 ms smoothstep CoverFlow transitions with a temporary ~60 FPS timer.
+- Kept the renderer idle with no permanent 60 FPS loop.
+- Added a bounded seven-texture GPU cache.
+- Kept the v0.8 software renderer as fallback.
+- Moved navigation controls farther above the taskbar-safe edge.
+- Polished the bottom control panel and emphasized the A/select action.
+- Application names are always visible in CoverFlow.
+- Added subtle previous/next application labels.
+- Grid remains lightweight and does not load Direct3D.
+- Preserved dynamic XInput loading and existing configuration compatibility.
+
+# Change log
+
+## v0.8.0
+
+- Added software 3D perspective to CoverFlow side items.
+- Added bilinear texture filtering for CoverFlow scaling.
+- Increased CoverFlow icon extraction target to 256 px.
+- Reworked CoverFlow geometry for 16:9 handheld displays.
+- Repositioned bottom controls according to the monitor work area so the taskbar does not cover them.
+- Preserved transparent desktop composition, touch capture and XInput navigation.
+- Grid mode remains available and unchanged.
+- No Direct3D/Direct2D/.NET/Electron dependency was added.
+
+## v0.7.0
+
+- Added optional **CoverFlow** view while keeping Grid as the default.
+- CoverFlow keeps the desktop wallpaper visible and uses the existing .lnk icons as covers.
+- Added touch navigation: swipe left/right, tap left/right areas, and tap the center/A control to launch.
+- Added lightweight on-screen ◀ / A / ▶ controls.
+- Added optional XInput navigation: D-pad or left stick left/right, A to launch.
+- XInput is loaded dynamically only while CoverFlow is enabled and is polled at 50 ms.
+- Controller input is ignored while another application/game owns the foreground.
+- Added an almost invisible 1/255-alpha capture layer only in CoverFlow so transparent areas remain touchable.
+- CoverFlow does not run the normal launch-animation timer, minimizing background work.
+- Added `ViewMode` and `XInputEnabled` configuration keys.
+- Preserved the adaptive touch settings window, edit mode, WAV sound, icon styling, folder sections and Grid view from v0.6.0.
+- Application UI is English; legacy portable paths remain unchanged for compatibility.
 
 ## v0.6.0
 

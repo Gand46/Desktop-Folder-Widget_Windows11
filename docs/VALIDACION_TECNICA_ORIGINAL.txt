@@ -1,160 +1,49 @@
-DESKTOP FOLDER WIDGET v0.6.0 — VALIDACIÓN TÉCNICA
-=================================================
+DESKTOP FOLDER WIDGET v0.10.0 — VALIDACIÓN TÉCNICA
+==================================================
 
-OBJETIVO DE ESTA REVISIÓN
--------------------------
-Corregir el desbordamiento de la ventana de configuración en pantallas pequeñas,
-con escalado alto o en orientación vertical, y hacerla más cómoda para una pantalla
-táctil como la de una Lenovo Legion Go S, sin añadir consumo permanente al widget.
-
-CAMBIOS FUNCIONALES VERIFICADOS EN EL CÓDIGO
---------------------------------------------
-1. La configuración dejó de utilizar un lienzo único fijo de 760 × 830 píxeles
-   lógicos. Ahora se divide en cuatro páginas:
-   - Iconos.
-   - Texto y fondo.
-   - Uso y sonido.
-   - Carpetas.
-
-2. La ventana calcula el área de trabajo del monitor mediante:
-   - MonitorFromWindow.
-   - GetMonitorInfoW.
-
-   El tamaño inicial deseado es de 820 × 650 píxeles lógicos, pero se limita al
-   espacio realmente disponible, dejando un margen de seguridad y respetando la
-   barra de tareas.
-
-3. La ventana puede redimensionarse y maximizarse. Se añadieron:
-   - WS_THICKFRAME.
-   - WS_MAXIMIZEBOX.
-   - WS_CLIPCHILDREN.
-
-4. La distribución se vuelve a calcular en:
-   - WM_SIZE.
-   - WM_DPICHANGED.
-   - WM_DISPLAYCHANGE.
-
-   Esto cubre redimensionamiento, cambio de monitor, cambio de DPI, modificación
-   de resolución y rotación entre paisaje y retrato.
-
-5. La interfaz dispone de dos distribuciones:
-   - Ancha: agrupa campos relacionados en columnas.
-   - Compacta: apila controles y acorta textos para pantallas estrechas.
-
-6. En alturas reducidas se activa un modo compacto adicional:
-   - Márgenes y separaciones menores.
-   - Navegación de 42 px lógicos.
-   - Guardar/Cancelar de 44 px lógicos.
-   - Campos de 34 px y filas de 36 px lógicos.
-   - Los textos de ayuda no esenciales se ocultan antes que un control funcional.
-
-7. En la disposición normal se conservan objetivos táctiles grandes:
-   - Navegación superior: 46 px lógicos.
-   - Guardar/Cancelar: 48 px lógicos.
-   - Botones de carpetas: 44 px lógicos.
-   - Campos y botones secundarios: aproximadamente 38 px lógicos.
-   - Opciones de los desplegables: 36 px lógicos.
-
-8. La interfaz de configuración usa Segoe UI de 11 puntos. La lista de carpetas
-   utiliza una fuente de 13 puntos para facilitar la selección táctil.
-
-9. Los errores de validación cambian automáticamente a la página que contiene el
-   campo incorrecto antes de darle foco.
-
-10. El cuadro “Cambiar nombre” se amplió para uso táctil:
-    - Campo de texto de 42 px lógicos.
-    - Botones Aceptar/Cancelar de 46 px lógicos.
-
-IMPACTO EN MEMORIA Y CPU
-------------------------
-- No se añadió un hilo de interfaz permanente.
-- No se añadió ningún temporizador para la configuración.
-- No se añadió sondeo táctil ni del mando.
-- No se añadió .NET, Electron, WebView, XAML Islands ni un framework gráfico.
-- La ventana de configuración y sus tres fuentes GDI solo existen mientras la
-  configuración está abierta; se destruyen y liberan en WM_NCDESTROY.
-- MonitorFromWindow y GetMonitorInfoW pertenecen a USER32.dll, que ya era una
-  dependencia permanente; no se incorporó una DLL adicional.
-- El comportamiento de sonido permanece dinámico: winmm.dll solo se carga al
-  reproducir WAV. Los selectores de fuente/color/archivo continúan cargando
-  comdlg32.dll únicamente mientras se utilizan.
-
-COMPILACIÓN Y ANÁLISIS
-----------------------
-Compilador principal:
-- Clang 17, destino x86_64-pc-windows-msvc.
-- -Wall -Wextra -Werror.
-- Sin advertencias ni errores.
-
-Analizador estático:
-- clang --analyze.
-- 0 diagnósticos.
-
-Segunda compilación independiente:
-- clang-cl, /W4 y /WX.
-- Sin advertencias ni errores.
-
-Enlace:
-- LLD-Link.
-- /subsystem:windows.
-- /entry:wWinMainCRTStartup.
-- /nodefaultlib.
-- /manifest:embed.
-- /manifestuac:no.
-
-ESTRUCTURA DEL EJECUTABLE
--------------------------
-- Formato: PE32+.
-- Arquitectura: x86-64.
-- Subsistema: Windows GUI.
-- Tamaño final: 111.104 bytes.
-- Sin encabezado CLR/.NET.
-- Sin CRT externa.
-- Tabla de excepciones x64 presente.
-- Relocaciones presentes.
-- HIGH_ENTROPY_VA habilitado.
-- DYNAMIC_BASE/ASLR habilitado.
-- NX_COMPAT habilitado.
-
-DLL IMPORTADAS PERMANENTEMENTE
-------------------------------
-1. KERNEL32.dll
-2. USER32.dll
-3. GDI32.dll
-4. SHELL32.dll
-5. OLE32.dll
-6. ADVAPI32.dll
-
-No se añadió ninguna séptima dependencia permanente.
-
-MANIFIESTO EMBEBIDO
--------------------
-- XML fuente analizado correctamente.
-- Versión: 0.6.0.0.
-- Arquitectura: amd64.
-- UAC: asInvoker.
-- DPI: PerMonitorV2.
-- longPathAware: true.
-- Un único requestedExecutionLevel.
-- Se conserva /manifestuac:no para evitar la regresión del error SxS
-  “La configuración en paralelo no es correcta”.
-
-INTEGRIDAD DEL EJECUTABLE
--------------------------
-SHA-256:
-9cc4c1e8dda161628daab2f36903eb11ead3175a93ae7d444f2701673691c4e3
-
-COMPATIBILIDAD
+IMPLEMENTACIÓN
 --------------
-- Se conserva el formato de config.ini.
-- Se conservan todas las carpetas, accesos .lnk, iconos, temas, sonidos,
-  animaciones y opciones táctiles de v0.5.0.
-- No es necesario recrear accesos directos ni volver a configurar el widget.
+- C nativo Win32 x64 y CRT-free.
+- Grid conserva la ruta GDI ligera.
+- CoverFlow usa Direct3D 9 cargado dinámicamente.
+- Menú 3D táctil propio para opciones de visualización.
+- Controles inferiores ocultables.
+- Layout expandido 16:9 con hasta cuatro elementos por lado.
+- Reflejo Direct3D opcional reutilizando la textura de la carátula.
+- Reflejo vertical con alfa decreciente; sin textura duplicada permanente.
+- Títulos laterales opcionales.
+- Perspectiva profunda opcional.
+- Tres duraciones de transición: Fast, Smooth y Cinematic.
+- Nombre de carpeta actual en esquina superior derecha.
+- Reserva automática de espacio para el botón táctil de edición.
+- XInput continúa siendo opcional y cargado dinámicamente.
+- Renderer software conservado como fallback.
 
-LÍMITE DE LA VALIDACIÓN
------------------------
-El entorno de construcción no contiene una sesión gráfica real de Windows 11 ni
-una Legion Go S física. Se verificaron compilación, análisis estático, lógica de
-ajuste, rutas de mensajes, manifiesto, importaciones y estructura PE. La prueba
-visual y táctil final —incluido el comportamiento concreto del escalado elegido
-en el dispositivo— debe realizarse en Windows 11.
+CONFIGURACIÓN NUEVA
+-------------------
+CoverFlowShowControls
+CoverFlowExpanded
+CoverFlowReflection
+CoverFlowSideLabels
+CoverFlowDeep
+CoverFlowAnimationSpeed
+
+RECURSOS
+--------
+- Caché Direct3D acotada a nueve texturas.
+- Reflejo reutiliza la textura ya cargada.
+- No existe bucle gráfico permanente de 60 FPS.
+- El temporizador de 16 ms solo funciona durante una transición.
+- Grid no carga d3d9.dll.
+
+VALIDACIÓN CI
+-------------
+- Windows x64 Release.
+- MSVC C11 /O1 /W4 /WX.
+- Clang static analysis.
+- PE e imports inspeccionados.
+- Empaquetado portable verificado.
+
+LÍMITE
+------
+La calidad visual y sensación táctil/XInput final requieren comprobación física en la Legion Go S.

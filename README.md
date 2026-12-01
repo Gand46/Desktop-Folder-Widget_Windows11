@@ -1,4 +1,4 @@
-# Desktop Folder Widget v0.6.0
+# Desktop Folder Widget v0.10.0
 
 **Desktop Folder Widget** es un lanzador de escritorio nativo para Windows 11. Se integra como un widget permanente, lee accesos directos `.lnk` desde una o varias carpetas y presenta cada carpeta como una sección independiente.
 
@@ -34,7 +34,26 @@ Está pensado para equipos donde importan el consumo reducido, la interfaz táct
 - Sonido WAV opcional al abrir una aplicación.
 - Vigilancia de cambios en carpetas mediante eventos de Windows, sin escaneo periódico.
 
-## Interfaz táctil de v0.6.0
+## CoverFlow Direct3D de v0.10.0
+
+CoverFlow incorpora ahora un menú táctil **3D ⋮** en la esquina superior izquierda. Permite ocultar los controles, activar el diseño expandido 16:9, habilitar reflejos GPU, mostrar u ocultar títulos laterales, aumentar la profundidad 3D, activar/desactivar XInput y elegir animación rápida, suave o cinematográfica. El nombre de la carpeta actual aparece en la esquina superior derecha.
+
+Además de la cuadrícula tradicional, v0.10.0 incorpora una vista **CoverFlow** opcional:
+
+En v0.10.0 CoverFlow usa Direct3D 9 real, cargado dinámicamente solo al entrar en esta vista. Las carátulas son geometría 3D texturizada con perspectiva, rotación sobre el eje Y y filtrado lineal de GPU. La navegación incorpora una transición suave de unos 240 ms sin mantener un bucle de 60 FPS cuando está en reposo. Los iconos se solicitan a 256 px cuando el recurso lo permite, los laterales se proyectan como trapecios y el elemento central conserva una presentación frontal nítida. El diseño está optimizado para pantallas 16:9 y los controles inferiores respetan el área útil del monitor para permanecer por encima de la barra de tareas.
+
+- mantiene visible el fondo de pantalla mediante transparencia;
+- reutiliza los iconos de los accesos `.lnk`, sin una base de datos de carátulas;
+- muestra el elemento seleccionado grande al centro y vecinos más pequeños a ambos lados;
+- permite deslizar a izquierda/derecha o tocar las zonas **◀ / A / ▶**;
+- admite mando XInput: D-pad o stick izquierdo para navegar y **A** para abrir;
+- carga XInput dinámicamente solo cuando CoverFlow está activo;
+- ignora el mando cuando otra aplicación o juego tiene el foco;
+- usa una capa táctil de 1/255 de opacidad únicamente en CoverFlow para capturar toques sobre píxeles transparentes.
+
+El nombre de la aplicación seleccionada siempre se muestra en CoverFlow y los elementos anterior/siguiente incluyen etiquetas discretas. Los controles inferiores se sitúan más arriba dentro del área segura del monitor.\n\nLa cuadrícula sigue siendo el modo predeterminado. En `config.ini`, `ViewMode=0` es Grid y `ViewMode=1` es CoverFlow.
+
+## Interfaz táctil de v0.10.0
 
 La configuración se divide en cuatro páginas: **Iconos**, **Texto y fondo**, **Uso y sonido** y **Carpetas**. La ventana:
 
@@ -57,7 +76,7 @@ El atajo `Ctrl + Shift + F12` se conserva como alternativa.
 
 El programa no mantiene un motor de widgets ni un navegador embebido. La ventana de configuración solo existe mientras está abierta. Las animaciones y la pulsación prolongada crean temporizadores únicamente durante su uso. La vigilancia de carpetas usa un hilo bloqueado en eventos del sistema, no un ciclo de sondeo.
 
-Las seis DLL importadas permanentemente son:
+Las seis DLL importadas permanentemente siguen siendo:
 
 ```text
 KERNEL32.dll
@@ -68,7 +87,7 @@ OLE32.dll
 ADVAPI32.dll
 ```
 
-`winmm.dll` se carga dinámicamente solo al reproducir un WAV y `comdlg32.dll` solo mientras se usa un selector nativo.
+`winmm.dll` se carga dinámicamente solo al reproducir un WAV, `comdlg32.dll` solo mientras se usa un selector nativo y XInput se carga dinámicamente únicamente mientras CoverFlow está activo.
 
 ## Compilar
 
@@ -124,7 +143,7 @@ docs/            Arquitectura, configuración, controles y solución de problema
 
 ## Alcance de validación
 
-La v0.6.0 fue compilada y analizada como PE32+ x86-64, sin CLR ni CRT externa, con UAC `asInvoker`, DPI `PerMonitorV2`, `longPathAware`, ASLR y NX. El entorno de construcción no dispone de una sesión gráfica real de Windows 11 ni de una Legion Go S física; la interacción táctil y el consumo real deben comprobarse en el equipo de destino.
+La v0.10.0 se compila y analiza como PE32+ x86-64, sin CLR ni CRT externa, con UAC `asInvoker`, DPI `PerMonitorV2`, `longPathAware`, ASLR y NX. El entorno de construcción no dispone de una sesión gráfica real de Windows 11 ni de una Legion Go S física; la interacción táctil y el consumo real deben comprobarse en el equipo de destino.
 
 ## Contribuir
 
