@@ -54,6 +54,16 @@
 #define MENU_LONG_PRESS_EDIT 40010
 #define MENU_SHOW_TRAY_ICON 40011
 #define MENU_COVERFLOW 40012
+#define MENU_CF_SHOW_CONTROLS 40100
+#define MENU_CF_EXPANDED 40101
+#define MENU_CF_REFLECTION 40102
+#define MENU_CF_SIDE_LABELS 40103
+#define MENU_CF_DEEP 40104
+#define MENU_CF_SPEED_FAST 40105
+#define MENU_CF_SPEED_NORMAL 40106
+#define MENU_CF_SPEED_CINEMATIC 40107
+#define MENU_CF_XINPUT 40108
+#define MENU_CF_RESET 40109
 #define MENU_EXIT 40099
 
 #define IDC_ICON_SIZE 1001
@@ -188,6 +198,10 @@
 #define COVERFLOW_ANIMATION_MS 240
 #define COVERFLOW_ANIMATION_FRAME_MS 16
 #define COVERFLOW_TEXTURE_CACHE 9
+#define COVERFLOW_SPEED_FAST 0
+#define COVERFLOW_SPEED_NORMAL 1
+#define COVERFLOW_SPEED_CINEMATIC 2
+#define COVERFLOW_SPEED_MAX COVERFLOW_SPEED_CINEMATIC
 
 #define D3D_SDK_VERSION 32
 #define D3DADAPTER_DEFAULT 0
@@ -275,6 +289,10 @@ typedef struct AppConfig {
     BOOL xinputEnabled;
     BOOL coverflowShowControls;
     BOOL coverflowExpanded;
+    BOOL coverflowReflection;
+    BOOL coverflowSideLabels;
+    BOOL coverflowDeep;
+    INT coverflowAnimationSpeed;
     WCHAR fontName[LF_FACESIZE];
     INT fontSize;
     INT fontWeight;
@@ -573,6 +591,8 @@ static void coverflow_move(INT delta);
 static void coverflow_control_rects(HWND hwnd, RECT* left, RECT* select, RECT* right);
 static void launch_shortcut(HitResult hit);
 static void show_widget_context_menu(HWND hwnd, POINT screenPoint);
+static void show_coverflow_options_menu(HWND hwnd, POINT screenPoint);
+static void coverflow_options_rect(HWND hwnd, RECT* rect);
 static BOOL get_monitor_work_area(HWND window, RECT* workArea);
 static void release_coverflow_textures(void);
 static void release_coverflow_d3d(void);
@@ -1045,6 +1065,10 @@ static void config_defaults(AppConfig* config) {
     config->xinputEnabled = TRUE;
     config->coverflowShowControls = TRUE;
     config->coverflowExpanded = FALSE;
+    config->coverflowReflection = TRUE;
+    config->coverflowSideLabels = TRUE;
+    config->coverflowDeep = FALSE;
+    config->coverflowAnimationSpeed = COVERFLOW_SPEED_NORMAL;
     wcopy_to(config->fontName, LF_FACESIZE, L"Segoe UI");
     config->fontSize = 9;
     config->fontWeight = FW_NORMAL;
@@ -1091,6 +1115,10 @@ static BOOL config_clone(AppConfig* destination, const AppConfig* source) {
     destination->xinputEnabled = source->xinputEnabled;
     destination->coverflowShowControls = source->coverflowShowControls;
     destination->coverflowExpanded = source->coverflowExpanded;
+    destination->coverflowReflection = source->coverflowReflection;
+    destination->coverflowSideLabels = source->coverflowSideLabels;
+    destination->coverflowDeep = source->coverflowDeep;
+    destination->coverflowAnimationSpeed = source->coverflowAnimationSpeed;
     if (!destination->soundFile) {
         config_free(destination);
         return FALSE;
@@ -1178,6 +1206,10 @@ static void save_config(void) {
     write_ini_int(L"General", L"XInputEnabled", g_config.xinputEnabled ? 1 : 0);
     write_ini_int(L"General", L"CoverFlowShowControls", g_config.coverflowShowControls ? 1 : 0);
     write_ini_int(L"General", L"CoverFlowExpanded", g_config.coverflowExpanded ? 1 : 0);
+    write_ini_int(L"General", L"CoverFlowReflection", g_config.coverflowReflection ? 1 : 0);
+    write_ini_int(L"General", L"CoverFlowSideLabels", g_config.coverflowSideLabels ? 1 : 0);
+    write_ini_int(L"General", L"CoverFlowDeep", g_config.coverflowDeep ? 1 : 0);
+    write_ini_int(L"General", L"CoverFlowAnimationSpeed", g_config.coverflowAnimationSpeed);
     WritePrivateProfileStringW(L"General", L"FontName", g_config.fontName, g_iniPath);
     write_ini_int(L"General", L"FontSize", g_config.fontSize);
     write_ini_int(L"General", L"FontWeight", g_config.fontWeight);
@@ -1239,6 +1271,10 @@ static void load_config(void) {
     loaded.xinputEnabled = GetPrivateProfileIntW(L"General", L"XInputEnabled", 1, g_iniPath) != 0;
     loaded.coverflowShowControls = GetPrivateProfileIntW(L"General", L"CoverFlowShowControls", 1, g_iniPath) != 0;
     loaded.coverflowExpanded = GetPrivateProfileIntW(L"General", L"CoverFlowExpanded", 0, g_iniPath) != 0;
+    loaded.coverflowReflection = GetPrivateProfileIntW(L"General", L"CoverFlowReflection", 1, g_iniPath) != 0;
+    loaded.coverflowSideLabels = GetPrivateProfileIntW(L"General", L"CoverFlowSideLabels", 1, g_iniPath) != 0;
+    loaded.coverflowDeep = GetPrivateProfileIntW(L"General", L"CoverFlowDeep", 0, g_iniPath) != 0;
+    loaded.coverflowAnimationSpeed = int_clamp((INT)GetPrivateProfileIntW(L"General", L"CoverFlowAnimationSpeed", COVERFLOW_SPEED_NORMAL, g_iniPath), COVERFLOW_SPEED_FAST, COVERFLOW_SPEED_MAX);
     {
         WCHAR* soundFile = read_ini_string(L"General", L"SoundFile", L"Sonidos\\Abrir.wav");
         WCHAR* trimmedSound = wtrim_dup(soundFile ? soundFile : L"");
