@@ -1,38 +1,60 @@
-# Desktop Folder Widget v0.8.0
+# Desktop Folder Widget v0.9.0
 
-## 3D CoverFlow for handheld 16:9 screens
+## Real Direct3D CoverFlow
 
-v0.8.0 refines the optional CoverFlow view for handheld PCs such as the Legion Go S.
+v0.9.0 replaces the software-only visual path used by CoverFlow with a real Direct3D 9 renderer while preserving the original native Win32 architecture.
 
-- Higher-quality icon extraction at 256 px when available.
-- New lightweight software 3D projection for side covers.
-- Bilinear texture filtering instead of simple icon stretching.
-- Center cover remains front-facing and sharp.
-- Side covers are narrower, depth-scaled and trapezoid-projected.
-- Layout is tuned for common 16:9 displays.
-- Bottom controls use the monitor work area, keeping them above the Windows taskbar.
-- Transparent desktop appearance is preserved.
-- Touch swipe/tap and optional XInput Left/Right + A remain available.
-- Grid remains the low-overhead default alternative.
+- Direct3D 9 is loaded dynamically only while CoverFlow is active.
+- Grid does not load `d3d9.dll`.
+- Cards are rendered as real 3D textured geometry with perspective projection.
+- Side cards rotate in 3D around the Y axis and move through depth (Z).
+- GPU linear texture filtering is enabled.
+- A seven-slot texture cache keeps GPU memory bounded instead of storing every shortcut as a permanent GPU texture.
+- A software renderer remains as automatic fallback if Direct3D cannot initialize.
+
+## CoverFlow animations
+
+Navigation now animates between applications instead of jumping instantly.
+
+- ~240 ms cubic smoothstep transition.
+- ~60 FPS timer exists only while a transition is running.
+- No permanent 60 FPS render loop.
+- Touch swipe, mouse wheel and XInput navigation use the same transition.
+- XInput polling remains optional and limited to CoverFlow.
+
+## Interface polish
+
+- Bottom controls are moved substantially farther above the monitor work-area edge.
+- New compact control panel with separate Left / A / Right targets.
+- The A button is visually emphasized.
+- The selected application name is always visible in CoverFlow, independently of Grid's ShowText setting.
+- Previous and next application names are displayed discreetly at the sides.
+- Folder/category name remains visible when enabled.
+- Layout continues to target 16:9 handheld screens and respects the Windows taskbar.
 
 ## Resource model
 
-The 3D renderer does not add Direct3D, Direct2D, Electron, .NET or a game engine. It reuses two temporary 32-bit DIB buffers already owned by the process and rasterizes only when CoverFlow needs repainting.
+The application remains native C/Win32 and CRT-free.
 
-XInput remains dynamically loaded only while CoverFlow is active.
+Direct3D is dynamically loaded through `LoadLibraryW("d3d9.dll")`; it is not a permanent import. GPU resources are released when returning to Grid, refreshing the shortcut model, destroying the widget or exiting.
+
+Permanent imports remain the original Windows libraries:
+
+```text
+KERNEL32.dll
+USER32.dll
+GDI32.dll
+SHELL32.dll
+OLE32.dll
+ADVAPI32.dll
+```
 
 ## Compatibility
 
-Existing shortcut folders, `config.ini`, WAV sounds and v0.7.0 settings remain compatible.
+Existing `config.ini`, shortcut folders, custom icons, WAV sounds, Grid settings, touch controls and XInput configuration remain compatible with v0.8.0.
 
-Internal portable paths are preserved:
+The software CoverFlow renderer from v0.8.0 remains available internally as fallback.
 
-```text
-Accesos\Juegos
-Accesos\Emuladores
-Sonidos\Abrir.wav
-```
+## Validation boundary
 
-## Validation
-
-The reference executable is built as a native Windows x64 Release binary through GitHub Actions. Runtime visual quality, touch feel and physical-controller behavior require final confirmation on the target handheld.
+Windows x64 Release compilation, Clang static analysis, PE validation and packaging are checked by GitHub Actions. A physical Legion Go S is still required to confirm the final visual feel and controller/touch latency on the target display.
