@@ -1,5 +1,23 @@
 # Change log
 
+## v0.9.0
+
+- Added a real dynamically loaded Direct3D 9 renderer for CoverFlow.
+- Added GPU perspective projection and Y-axis rotation for cover cards.
+- Added GPU linear texture filtering.
+- Added ~240 ms smoothstep CoverFlow transitions with a temporary ~60 FPS timer.
+- Kept the renderer idle with no permanent 60 FPS loop.
+- Added a bounded seven-texture GPU cache.
+- Kept the v0.8 software renderer as fallback.
+- Moved navigation controls farther above the taskbar-safe edge.
+- Polished the bottom control panel and emphasized the A/select action.
+- Application names are always visible in CoverFlow.
+- Added subtle previous/next application labels.
+- Grid remains lightweight and does not load Direct3D.
+- Preserved dynamic XInput loading and existing configuration compatibility.
+
+# Change log
+
 ## v0.8.0
 
 - Added software 3D perspective to CoverFlow side items.
