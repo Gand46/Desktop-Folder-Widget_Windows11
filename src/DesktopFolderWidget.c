@@ -4712,6 +4712,18 @@ static void layout_settings_icons(HWND window, SettingsState* state,
             currentY += rowHeight + gap;
         }
         currentY += rowHeight + gap;
+
+        if (width >= scale_px(500, dpi)) {
+            INT half = (width - gap) / 2;
+            settings_move_control(window, IDC_COVERFLOW_CONTROLS, x, currentY, half, rowHeight);
+            settings_move_control(window, IDC_COVERFLOW_EXPANDED, x + half + gap,
+                                  currentY, half, rowHeight);
+        } else {
+            settings_move_control(window, IDC_COVERFLOW_CONTROLS, x, currentY, width, rowHeight);
+            currentY += rowHeight + gap;
+            settings_move_control(window, IDC_COVERFLOW_EXPANDED, x, currentY, width, rowHeight);
+        }
+        currentY += rowHeight + gap;
     }
 
     if (wide) {
@@ -5362,6 +5374,12 @@ static LRESULT CALLBACK SettingsProc(HWND hwnd, UINT message, WPARAM wParam, LPA
             create_control(hwnd, L"BUTTON", L"Enable XInput controller in CoverFlow",
                            WS_TABSTOP | BS_AUTOCHECKBOX,
                            0, 0, 0, 330, 42, IDC_XINPUT_ENABLED, dpi);
+            create_control(hwnd, L"BUTTON", L"Show CoverFlow controls",
+                           WS_TABSTOP | BS_AUTOCHECKBOX,
+                           0, 0, 0, 280, 42, IDC_COVERFLOW_CONTROLS, dpi);
+            create_control(hwnd, L"BUTTON", L"Expanded 16:9 layout",
+                           WS_TABSTOP | BS_AUTOCHECKBOX,
+                           0, 0, 0, 280, 42, IDC_COVERFLOW_EXPANDED, dpi);
 
             create_control(hwnd, L"STATIC", L"Size (px):", SS_LEFT,
                            0, 0, 0, 160, 36, IDC_LBL_ICON_SIZE, dpi);
@@ -5516,6 +5534,8 @@ static LRESULT CALLBACK SettingsProc(HWND hwnd, UINT message, WPARAM wParam, LPA
                 state->activePage = SETTINGS_PAGE_ICONS;
                 combo_set_selection(hwnd, IDC_VIEW_MODE, state->config.viewMode);
                 set_checkbox(hwnd, IDC_XINPUT_ENABLED, state->config.xinputEnabled);
+                set_checkbox(hwnd, IDC_COVERFLOW_CONTROLS, state->config.coverflowShowControls);
+                set_checkbox(hwnd, IDC_COVERFLOW_EXPANDED, state->config.coverflowExpanded);
                 set_edit_int(hwnd, IDC_ICON_SIZE, state->config.iconSize);
                 set_edit_int(hwnd, IDC_COLUMNS, state->config.columns);
                 set_edit_int(hwnd, IDC_GAP, state->config.gap);
