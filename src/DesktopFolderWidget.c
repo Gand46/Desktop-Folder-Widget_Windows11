@@ -2773,19 +2773,26 @@ static float float_min(float a, float b) {
     return a < b ? a : b;
 }
 
+static DWORD coverflow_animation_duration(void) {
+    if (g_config.coverflowAnimationSpeed == COVERFLOW_SPEED_FAST) return 170;
+    if (g_config.coverflowAnimationSpeed == COVERFLOW_SPEED_CINEMATIC) return 340;
+    return COVERFLOW_ANIMATION_MS;
+}
+
 static float coverflow_current_animation_offset(void) {
     DWORD elapsed;
+    DWORD duration = coverflow_animation_duration();
     float t;
     float eased;
     if (!g_coverflowAnimating) return 0.0f;
     elapsed = GetTickCount() - g_coverflowAnimStartTick;
-    if (elapsed >= COVERFLOW_ANIMATION_MS) {
+    if (elapsed >= duration) {
         g_coverflowAnimating = FALSE;
         g_coverflowAnimOffset = 0.0f;
         if (g_widget) KillTimer(g_widget, TIMER_COVERFLOW_ANIMATION);
         return 0.0f;
     }
-    t = (float)elapsed / (float)COVERFLOW_ANIMATION_MS;
+    t = (float)elapsed / (float)duration;
     eased = t * t * (3.0f - 2.0f * t);
     return g_coverflowAnimOffset * (1.0f - eased);
 }
@@ -2931,8 +2938,8 @@ static BOOL draw_coverflow_d3d(HDC target, INT width, INT height, float animatio
 
         sign = position < 0.0f ? -1.0f : (position > 0.0f ? 1.0f : 0.0f);
         t = float_min(absPosition, 1.0f);
-        cosValue = 1.0f - 0.50f * t;
-        sinValue = 0.86f * t * sign;
+        cosValue = 1.0f - (g_config.coverflowDeep ? 0.62f : 0.50f) * t;
+        sinValue = (g_config.coverflowDeep ? 0.95f : 0.86f) * t * sign;
         if (absPosition > 1.0f) {
             float extra = float_min(absPosition - 1.0f, 1.5f);
             cosValue -= 0.07f * extra;
@@ -2944,16 +2951,20 @@ static BOOL draw_coverflow_d3d(HDC target, INT width, INT height, float animatio
             } else {
                 centerX = sign * (1.34f + 0.58f * (absPosition - 1.0f));
             }
-            centerZ = 3.22f + 0.74f * absPosition;
-            scale = 1.0f - 0.085f * float_min(absPosition, 3.5f);
+            centerZ = (g_config.coverflowDeep ? 3.34f : 3.22f) +
+                      (g_config.coverflowDeep ? 0.86f : 0.74f) * absPosition;
+            scale = 1.0f - (g_config.coverflowDeep ? 0.095f : 0.085f) *
+                    float_min(absPosition, 3.5f);
         } else {
             if (absPosition <= 1.0f) {
                 centerX = sign * 1.48f * absPosition;
             } else {
                 centerX = sign * (1.48f + 0.78f * (absPosition - 1.0f));
             }
-            centerZ = 3.15f + 0.92f * absPosition;
-            scale = 1.0f - 0.10f * float_min(absPosition, 2.0f);
+            centerZ = (g_config.coverflowDeep ? 3.28f : 3.15f) +
+                      (g_config.coverflowDeep ? 1.06f : 0.92f) * absPosition;
+            scale = 1.0f - (g_config.coverflowDeep ? 0.115f : 0.10f) *
+                    float_min(absPosition, 2.0f);
         }
         halfWidth = 0.92f * scale;
         halfHeight = 0.92f * scale;
@@ -2978,6 +2989,28 @@ static BOOL draw_coverflow_d3d(HDC target, INT width, INT height, float animatio
         setTexture(g_d3dDevice, 0, texture);
         drawPrimitiveUP(g_d3dDevice, D3DPT_TRIANGLESTRIP, 2,
                         vertices, sizeof(D3DVertexLite));
+
+        if (g_config.coverflowReflection) {
+            DWORD topAlpha = absPosition < 0.35f ? 92 : (absPosition < 1.35f ? 62 : 38);
+            DWORD topColor = (topAlpha << 24) | (topAlpha << 16) |
+                             (topAlpha << 8) | topAlpha;
+            float reflectionCenterY = centerY - halfHeight * 2.12f - 0.10f;
+            float reflectionHalfHeight = halfHeight * 0.46f;
+            for (vertexIndex = 0; vertexIndex < 4; ++vertexIndex) {
+                float lx = localX[vertexIndex] * halfWidth;
+                float ly = localY[vertexIndex] * reflectionHalfHeight;
+                float rotatedX = lx * cosValue;
+                float rotatedZ = -lx * sinValue;
+                vertices[vertexIndex].x = centerX + rotatedX;
+                vertices[vertexIndex].y = reflectionCenterY + ly;
+                vertices[vertexIndex].z = centerZ + rotatedZ + 0.03f;
+                vertices[vertexIndex].color = vertexIndex < 2 ? topColor : 0x00000000UL;
+                vertices[vertexIndex].u = texU[vertexIndex];
+                vertices[vertexIndex].v = 1.0f - texV[vertexIndex];
+            }
+            drawPrimitiveUP(g_d3dDevice, D3DPT_TRIANGLESTRIP, 2,
+                            vertices, sizeof(D3DVertexLite));
+        }
     }
     endScene(g_d3dDevice);
 
