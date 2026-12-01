@@ -427,6 +427,9 @@ typedef struct CoverFlowTextureSlot {
 } CoverFlowTextureSlot;
 
 static HINSTANCE g_instance;
+/* MSVC emits a reference to _fltused when native floating-point operations are used.
+   Defining it locally keeps the executable CRT-free while supporting Direct3D matrices. */
+int _fltused = 0;
 /* Forces a base relocation entry so Windows can randomize the x64 image. */
 static HINSTANCE* volatile g_relocationAnchor = &g_instance;
 static HWND g_controller;
