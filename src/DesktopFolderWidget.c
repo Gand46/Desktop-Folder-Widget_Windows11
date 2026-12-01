@@ -6145,6 +6145,74 @@ static void show_widget_context_menu(HWND hwnd, POINT screenPoint) {
     }
 }
 
+static void show_coverflow_options_menu(HWND hwnd, POINT screenPoint) {
+    HMENU menu = CreatePopupMenu();
+    HWND owner = g_controller && IsWindow(g_controller) ? g_controller : hwnd;
+    INT command;
+    if (!menu) return;
+
+    AppendMenuW(menu, MF_STRING | (g_config.coverflowShowControls ? MF_CHECKED : 0),
+                MENU_CF_SHOW_CONTROLS, L"Show navigation controls");
+    AppendMenuW(menu, MF_STRING | (g_config.coverflowExpanded ? MF_CHECKED : 0),
+                MENU_CF_EXPANDED, L"Expanded 16:9 layout");
+    AppendMenuW(menu, MF_STRING | (g_config.coverflowReflection ? MF_CHECKED : 0),
+                MENU_CF_REFLECTION, L"Cover reflections");
+    AppendMenuW(menu, MF_STRING | (g_config.coverflowSideLabels ? MF_CHECKED : 0),
+                MENU_CF_SIDE_LABELS, L"Side application titles");
+    AppendMenuW(menu, MF_STRING | (g_config.coverflowDeep ? MF_CHECKED : 0),
+                MENU_CF_DEEP, L"Deep 3D perspective");
+    AppendMenuW(menu, MF_STRING | (g_config.xinputEnabled ? MF_CHECKED : 0),
+                MENU_CF_XINPUT, L"XInput navigation");
+    AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(menu, MF_STRING | (g_config.coverflowAnimationSpeed == COVERFLOW_SPEED_FAST ? MF_CHECKED : 0),
+                MENU_CF_SPEED_FAST, L"Animation speed: Fast");
+    AppendMenuW(menu, MF_STRING | (g_config.coverflowAnimationSpeed == COVERFLOW_SPEED_NORMAL ? MF_CHECKED : 0),
+                MENU_CF_SPEED_NORMAL, L"Animation speed: Smooth");
+    AppendMenuW(menu, MF_STRING | (g_config.coverflowAnimationSpeed == COVERFLOW_SPEED_CINEMATIC ? MF_CHECKED : 0),
+                MENU_CF_SPEED_CINEMATIC, L"Animation speed: Cinematic");
+    AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(menu, MF_STRING, MENU_CF_RESET, L"Reset 3D options");
+
+    SetForegroundWindow(owner);
+    command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON,
+                             screenPoint.x, screenPoint.y, 0, owner, NULL);
+    DestroyMenu(menu);
+    PostMessageW(owner, WM_NULL, 0, 0);
+
+    if (command == MENU_CF_SHOW_CONTROLS) {
+        g_config.coverflowShowControls = !g_config.coverflowShowControls;
+    } else if (command == MENU_CF_EXPANDED) {
+        g_config.coverflowExpanded = !g_config.coverflowExpanded;
+    } else if (command == MENU_CF_REFLECTION) {
+        g_config.coverflowReflection = !g_config.coverflowReflection;
+    } else if (command == MENU_CF_SIDE_LABELS) {
+        g_config.coverflowSideLabels = !g_config.coverflowSideLabels;
+    } else if (command == MENU_CF_DEEP) {
+        g_config.coverflowDeep = !g_config.coverflowDeep;
+    } else if (command == MENU_CF_XINPUT) {
+        g_config.xinputEnabled = !g_config.xinputEnabled;
+        update_xinput_polling();
+    } else if (command == MENU_CF_SPEED_FAST) {
+        g_config.coverflowAnimationSpeed = COVERFLOW_SPEED_FAST;
+    } else if (command == MENU_CF_SPEED_NORMAL) {
+        g_config.coverflowAnimationSpeed = COVERFLOW_SPEED_NORMAL;
+    } else if (command == MENU_CF_SPEED_CINEMATIC) {
+        g_config.coverflowAnimationSpeed = COVERFLOW_SPEED_CINEMATIC;
+    } else if (command == MENU_CF_RESET) {
+        g_config.coverflowShowControls = TRUE;
+        g_config.coverflowExpanded = FALSE;
+        g_config.coverflowReflection = TRUE;
+        g_config.coverflowSideLabels = TRUE;
+        g_config.coverflowDeep = FALSE;
+        g_config.coverflowAnimationSpeed = COVERFLOW_SPEED_NORMAL;
+    } else {
+        return;
+    }
+
+    save_config();
+    if (g_widget && IsWindow(g_widget)) InvalidateRect(g_widget, NULL, FALSE);
+}
+
 static HWND create_background_window(HWND widget) {
     HWND parent;
     DWORD style;
