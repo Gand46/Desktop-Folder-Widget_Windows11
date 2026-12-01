@@ -2417,6 +2417,512 @@ static void draw_styled_icon(HDC target, HICON icon, INT x, INT y, INT drawSize)
                   g_iconScratchDc, 0, 0, baseSize, baseSize, blend);
 }
 
+
+static void* d3d_method(void* object, INT index) {
+    if (!object) return NULL;
+    return (*(void***)object)[index];
+}
+
+static ULONG d3d_release_object(void* object) {
+    typedef ULONG (WINAPI *ReleaseFunction)(void*);
+    ReleaseFunction releaseFunction;
+    void* address;
+    if (!object) return 0;
+    address = d3d_method(object, 2);
+    releaseFunction = NULL;
+    memcpy(&releaseFunction, &address, sizeof(releaseFunction));
+    return releaseFunction ? releaseFunction(object) : 0;
+}
+
+static void d3d_identity(D3DMatrixLite* matrix) {
+    INT row;
+    INT column;
+    if (!matrix) return;
+    memset(matrix, 0, sizeof(*matrix));
+    for (row = 0; row < 4; ++row) {
+        for (column = 0; column < 4; ++column) {
+            matrix->m[row][column] = row == column ? 1.0f : 0.0f;
+        }
+    }
+}
+
+static void release_coverflow_frame(void) {
+    if (g_coverflowFrameDc && g_coverflowFrameOldBitmap) {
+        SelectObject(g_coverflowFrameDc, g_coverflowFrameOldBitmap);
+    }
+    if (g_coverflowFrameBitmap) DeleteObject(g_coverflowFrameBitmap);
+    if (g_coverflowFrameDc) DeleteDC(g_coverflowFrameDc);
+    g_coverflowFrameDc = NULL;
+    g_coverflowFrameBitmap = NULL;
+    g_coverflowFrameOldBitmap = NULL;
+    g_coverflowFramePixels = NULL;
+    g_coverflowFrameWidth = 0;
+    g_coverflowFrameHeight = 0;
+}
+
+static BOOL ensure_coverflow_frame(INT width, INT height) {
+    BITMAPINFO info;
+    if (width <= 0 || height <= 0) return FALSE;
+    if (g_coverflowFrameDc && g_coverflowFramePixels &&
+        g_coverflowFrameWidth == width && g_coverflowFrameHeight == height) {
+        return TRUE;
+    }
+    release_coverflow_frame();
+    memset(&info, 0, sizeof(info));
+    info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    info.bmiHeader.biWidth = width;
+    info.bmiHeader.biHeight = -height;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    g_coverflowFrameDc = CreateCompatibleDC(NULL);
+    if (!g_coverflowFrameDc) return FALSE;
+    g_coverflowFrameBitmap = CreateDIBSection(g_coverflowFrameDc, &info, DIB_RGB_COLORS,
+                                               (VOID**)&g_coverflowFramePixels, NULL, 0);
+    if (!g_coverflowFrameBitmap || !g_coverflowFramePixels) {
+        release_coverflow_frame();
+        return FALSE;
+    }
+    g_coverflowFrameOldBitmap = SelectObject(g_coverflowFrameDc, g_coverflowFrameBitmap);
+    g_coverflowFrameWidth = width;
+    g_coverflowFrameHeight = height;
+    return TRUE;
+}
+
+static void release_coverflow_textures(void) {
+    INT index;
+    for (index = 0; index < COVERFLOW_TEXTURE_CACHE; ++index) {
+        if (g_coverflowTextures[index].texture) {
+            d3d_release_object(g_coverflowTextures[index].texture);
+        }
+        g_coverflowTextures[index].icon = NULL;
+        g_coverflowTextures[index].texture = NULL;
+        g_coverflowTextures[index].stamp = 0;
+    }
+    g_coverflowTextureStamp = 0;
+}
+
+static void release_coverflow_d3d(void) {
+    release_coverflow_textures();
+    if (g_d3dReadback) d3d_release_object(g_d3dReadback);
+    if (g_d3dRenderTarget) d3d_release_object(g_d3dRenderTarget);
+    if (g_d3dDevice) d3d_release_object(g_d3dDevice);
+    if (g_d3d9) d3d_release_object(g_d3d9);
+    g_d3dReadback = NULL;
+    g_d3dRenderTarget = NULL;
+    g_d3dDevice = NULL;
+    g_d3d9 = NULL;
+    g_d3dWidth = 0;
+    g_d3dHeight = 0;
+    g_direct3DCreate9 = NULL;
+    if (g_d3d9Module) {
+        FreeLibrary(g_d3d9Module);
+        g_d3d9Module = NULL;
+    }
+    release_coverflow_frame();
+}
+
+static BOOL ensure_coverflow_d3d(INT width, INT height) {
+    typedef HRESULT (WINAPI *CreateDeviceFunction)(void*, UINT, INT, HWND, DWORD,
+                                                   D3DPresentParametersLite*, void**);
+    typedef HRESULT (WINAPI *CreateRenderTargetFunction)(void*, UINT, UINT, INT, INT,
+                                                         DWORD, BOOL, void**, HANDLE*);
+    typedef HRESULT (WINAPI *CreateOffscreenFunction)(void*, UINT, UINT, INT, INT,
+                                                      void**, HANDLE*);
+    FARPROC address;
+    CreateDeviceFunction createDevice;
+    CreateRenderTargetFunction createRenderTarget;
+    CreateOffscreenFunction createOffscreen;
+    D3DPresentParametersLite present;
+    HRESULT result;
+    if (!g_widget || width <= 0 || height <= 0) return FALSE;
+    if (g_d3dDevice && g_d3dRenderTarget && g_d3dReadback &&
+        g_d3dWidth == width && g_d3dHeight == height) {
+        return ensure_coverflow_frame(width, height);
+    }
+
+    release_coverflow_d3d();
+    g_d3d9Module = LoadLibraryW(L"d3d9.dll");
+    if (!g_d3d9Module) return FALSE;
+    address = GetProcAddress(g_d3d9Module, "Direct3DCreate9");
+    g_direct3DCreate9 = NULL;
+    memcpy(&g_direct3DCreate9, &address, sizeof(g_direct3DCreate9));
+    if (!g_direct3DCreate9) {
+        release_coverflow_d3d();
+        return FALSE;
+    }
+    g_d3d9 = g_direct3DCreate9(D3D_SDK_VERSION);
+    if (!g_d3d9) {
+        release_coverflow_d3d();
+        return FALSE;
+    }
+
+    memset(&present, 0, sizeof(present));
+    present.BackBufferWidth = (UINT)width;
+    present.BackBufferHeight = (UINT)height;
+    present.BackBufferFormat = D3DFMT_UNKNOWN;
+    present.BackBufferCount = 1;
+    present.MultiSampleType = D3DMULTISAMPLE_NONE;
+    present.SwapEffect = D3DSWAPEFFECT_DISCARD;
+    present.hDeviceWindow = g_widget;
+    present.Windowed = TRUE;
+    present.EnableAutoDepthStencil = FALSE;
+    present.PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
+
+    address = d3d_method(g_d3d9, 16);
+    createDevice = NULL;
+    memcpy(&createDevice, &address, sizeof(createDevice));
+    if (!createDevice) {
+        release_coverflow_d3d();
+        return FALSE;
+    }
+    result = createDevice(g_d3d9, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, g_widget,
+                          D3DCREATE_HARDWARE_VERTEXPROCESSING, &present, &g_d3dDevice);
+    if (FAILED(result) || !g_d3dDevice) {
+        result = createDevice(g_d3d9, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, g_widget,
+                              D3DCREATE_SOFTWARE_VERTEXPROCESSING, &present, &g_d3dDevice);
+    }
+    if (FAILED(result) || !g_d3dDevice) {
+        release_coverflow_d3d();
+        return FALSE;
+    }
+
+    address = d3d_method(g_d3dDevice, 28);
+    createRenderTarget = NULL;
+    memcpy(&createRenderTarget, &address, sizeof(createRenderTarget));
+    address = d3d_method(g_d3dDevice, 36);
+    createOffscreen = NULL;
+    memcpy(&createOffscreen, &address, sizeof(createOffscreen));
+    if (!createRenderTarget || !createOffscreen) {
+        release_coverflow_d3d();
+        return FALSE;
+    }
+
+    result = createRenderTarget(g_d3dDevice, (UINT)width, (UINT)height, D3DFMT_A8R8G8B8,
+                                D3DMULTISAMPLE_NONE, 0, FALSE, &g_d3dRenderTarget, NULL);
+    if (FAILED(result) || !g_d3dRenderTarget) {
+        release_coverflow_d3d();
+        return FALSE;
+    }
+    result = createOffscreen(g_d3dDevice, (UINT)width, (UINT)height, D3DFMT_A8R8G8B8,
+                             D3DPOOL_SYSTEMMEM, &g_d3dReadback, NULL);
+    if (FAILED(result) || !g_d3dReadback || !ensure_coverflow_frame(width, height)) {
+        release_coverflow_d3d();
+        return FALSE;
+    }
+
+    g_d3dWidth = width;
+    g_d3dHeight = height;
+    return TRUE;
+}
+
+static void* coverflow_d3d_texture(HICON icon) {
+    typedef HRESULT (WINAPI *CreateTextureFunction)(void*, UINT, UINT, UINT, DWORD, INT, INT,
+                                                    void**, HANDLE*);
+    typedef HRESULT (WINAPI *LockTextureFunction)(void*, UINT, D3DLockedRectLite*, const RECT*, DWORD);
+    typedef HRESULT (WINAPI *UnlockTextureFunction)(void*, UINT);
+    INT index;
+    INT replaceIndex = 0;
+    DWORD oldestStamp = 0xFFFFFFFFUL;
+    FARPROC unused = NULL;
+    void* address;
+    CreateTextureFunction createTexture;
+    LockTextureFunction lockTexture;
+    UnlockTextureFunction unlockTexture;
+    D3DLockedRectLite locked;
+    void* texture = NULL;
+    HRESULT result;
+    if (!icon || !g_d3dDevice) return NULL;
+
+    ++g_coverflowTextureStamp;
+    if (!g_coverflowTextureStamp) ++g_coverflowTextureStamp;
+    for (index = 0; index < COVERFLOW_TEXTURE_CACHE; ++index) {
+        if (g_coverflowTextures[index].texture && g_coverflowTextures[index].icon == icon) {
+            g_coverflowTextures[index].stamp = g_coverflowTextureStamp;
+            return g_coverflowTextures[index].texture;
+        }
+        if (!g_coverflowTextures[index].texture) {
+            replaceIndex = index;
+            oldestStamp = 0;
+            break;
+        }
+        if (g_coverflowTextures[index].stamp < oldestStamp) {
+            oldestStamp = g_coverflowTextures[index].stamp;
+            replaceIndex = index;
+        }
+    }
+
+    if (!prepare_styled_icon(icon, COVERFLOW_TEXTURE_SIZE)) return NULL;
+    address = d3d_method(g_d3dDevice, 23);
+    createTexture = NULL;
+    memcpy(&createTexture, &address, sizeof(createTexture));
+    if (!createTexture) return NULL;
+    result = createTexture(g_d3dDevice, COVERFLOW_TEXTURE_SIZE, COVERFLOW_TEXTURE_SIZE, 1, 0,
+                           D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &texture, NULL);
+    if (FAILED(result) || !texture) return NULL;
+
+    address = d3d_method(texture, 19);
+    lockTexture = NULL;
+    memcpy(&lockTexture, &address, sizeof(lockTexture));
+    address = d3d_method(texture, 20);
+    unlockTexture = NULL;
+    memcpy(&unlockTexture, &address, sizeof(unlockTexture));
+    if (!lockTexture || !unlockTexture) {
+        d3d_release_object(texture);
+        return NULL;
+    }
+    memset(&locked, 0, sizeof(locked));
+    result = lockTexture(texture, 0, &locked, NULL, 0);
+    if (FAILED(result) || !locked.pBits) {
+        d3d_release_object(texture);
+        return NULL;
+    }
+    for (index = 0; index < COVERFLOW_TEXTURE_SIZE; ++index) {
+        BYTE* destination = (BYTE*)locked.pBits + (SIZE_T)index * (SIZE_T)locked.Pitch;
+        BYTE* source = g_iconScratchPixels +
+                       (SIZE_T)index * (SIZE_T)g_iconScratchSize * 4;
+        memcpy(destination, source, COVERFLOW_TEXTURE_SIZE * 4);
+    }
+    unlockTexture(texture, 0);
+
+    if (g_coverflowTextures[replaceIndex].texture) {
+        d3d_release_object(g_coverflowTextures[replaceIndex].texture);
+    }
+    g_coverflowTextures[replaceIndex].icon = icon;
+    g_coverflowTextures[replaceIndex].texture = texture;
+    g_coverflowTextures[replaceIndex].stamp = g_coverflowTextureStamp;
+    (void)unused;
+    return texture;
+}
+
+static float float_abs(float value) {
+    return value < 0.0f ? -value : value;
+}
+
+static float float_min(float a, float b) {
+    return a < b ? a : b;
+}
+
+static float coverflow_current_animation_offset(void) {
+    DWORD elapsed;
+    float t;
+    float eased;
+    if (!g_coverflowAnimating) return 0.0f;
+    elapsed = GetTickCount() - g_coverflowAnimStartTick;
+    if (elapsed >= COVERFLOW_ANIMATION_MS) {
+        g_coverflowAnimating = FALSE;
+        g_coverflowAnimOffset = 0.0f;
+        if (g_widget) KillTimer(g_widget, TIMER_COVERFLOW_ANIMATION);
+        return 0.0f;
+    }
+    t = (float)elapsed / (float)COVERFLOW_ANIMATION_MS;
+    eased = t * t * (3.0f - 2.0f * t);
+    return g_coverflowAnimOffset * (1.0f - eased);
+}
+
+static BOOL draw_coverflow_d3d(HDC target, INT width, INT height, float animationOffset) {
+    typedef HRESULT (WINAPI *SetRenderTargetFunction)(void*, DWORD, void*);
+    typedef HRESULT (WINAPI *ClearFunction)(void*, DWORD, const void*, DWORD, DWORD, float, DWORD);
+    typedef HRESULT (WINAPI *BeginEndFunction)(void*);
+    typedef HRESULT (WINAPI *SetTransformFunction)(void*, INT, const D3DMatrixLite*);
+    typedef HRESULT (WINAPI *SetRenderStateFunction)(void*, INT, DWORD);
+    typedef HRESULT (WINAPI *SetTextureFunction)(void*, DWORD, void*);
+    typedef HRESULT (WINAPI *SetTextureStageStateFunction)(void*, DWORD, INT, DWORD);
+    typedef HRESULT (WINAPI *SetSamplerStateFunction)(void*, DWORD, INT, DWORD);
+    typedef HRESULT (WINAPI *SetFVFFunction)(void*, DWORD);
+    typedef HRESULT (WINAPI *DrawPrimitiveUPFunction)(void*, INT, UINT, const void*, UINT);
+    typedef HRESULT (WINAPI *GetRenderTargetDataFunction)(void*, void*, void*);
+    typedef HRESULT (WINAPI *LockSurfaceFunction)(void*, D3DLockedRectLite*, const RECT*, DWORD);
+    typedef HRESULT (WINAPI *UnlockSurfaceFunction)(void*);
+    void* address;
+    SetRenderTargetFunction setRenderTarget;
+    ClearFunction clearFunction;
+    BeginEndFunction beginScene;
+    BeginEndFunction endScene;
+    SetTransformFunction setTransform;
+    SetRenderStateFunction setRenderState;
+    SetTextureFunction setTexture;
+    SetTextureStageStateFunction setTextureStageState;
+    SetSamplerStateFunction setSamplerState;
+    SetFVFFunction setFVF;
+    DrawPrimitiveUPFunction drawPrimitiveUP;
+    GetRenderTargetDataFunction getRenderTargetData;
+    LockSurfaceFunction lockSurface;
+    UnlockSurfaceFunction unlockSurface;
+    D3DMatrixLite identity;
+    D3DMatrixLite projection;
+    INT total;
+    INT order;
+    INT slots[7] = { -3, 3, -2, 2, -1, 1, 0 };
+    D3DLockedRectLite locked;
+    BLENDFUNCTION blend;
+    HRESULT result;
+    if (!target || !ensure_coverflow_d3d(width, height)) return FALSE;
+
+    address = d3d_method(g_d3dDevice, 37); setRenderTarget = NULL; memcpy(&setRenderTarget, &address, sizeof(setRenderTarget));
+    address = d3d_method(g_d3dDevice, 43); clearFunction = NULL; memcpy(&clearFunction, &address, sizeof(clearFunction));
+    address = d3d_method(g_d3dDevice, 41); beginScene = NULL; memcpy(&beginScene, &address, sizeof(beginScene));
+    address = d3d_method(g_d3dDevice, 42); endScene = NULL; memcpy(&endScene, &address, sizeof(endScene));
+    address = d3d_method(g_d3dDevice, 44); setTransform = NULL; memcpy(&setTransform, &address, sizeof(setTransform));
+    address = d3d_method(g_d3dDevice, 57); setRenderState = NULL; memcpy(&setRenderState, &address, sizeof(setRenderState));
+    address = d3d_method(g_d3dDevice, 65); setTexture = NULL; memcpy(&setTexture, &address, sizeof(setTexture));
+    address = d3d_method(g_d3dDevice, 67); setTextureStageState = NULL; memcpy(&setTextureStageState, &address, sizeof(setTextureStageState));
+    address = d3d_method(g_d3dDevice, 69); setSamplerState = NULL; memcpy(&setSamplerState, &address, sizeof(setSamplerState));
+    address = d3d_method(g_d3dDevice, 89); setFVF = NULL; memcpy(&setFVF, &address, sizeof(setFVF));
+    address = d3d_method(g_d3dDevice, 83); drawPrimitiveUP = NULL; memcpy(&drawPrimitiveUP, &address, sizeof(drawPrimitiveUP));
+    address = d3d_method(g_d3dDevice, 32); getRenderTargetData = NULL; memcpy(&getRenderTargetData, &address, sizeof(getRenderTargetData));
+    address = d3d_method(g_d3dReadback, 13); lockSurface = NULL; memcpy(&lockSurface, &address, sizeof(lockSurface));
+    address = d3d_method(g_d3dReadback, 14); unlockSurface = NULL; memcpy(&unlockSurface, &address, sizeof(unlockSurface));
+    if (!setRenderTarget || !clearFunction || !beginScene || !endScene || !setTransform ||
+        !setRenderState || !setTexture || !setTextureStageState || !setSamplerState ||
+        !setFVF || !drawPrimitiveUP || !getRenderTargetData || !lockSurface || !unlockSurface) {
+        release_coverflow_d3d();
+        return FALSE;
+    }
+
+    if (FAILED(setRenderTarget(g_d3dDevice, 0, g_d3dRenderTarget))) return FALSE;
+    if (FAILED(clearFunction(g_d3dDevice, 0, NULL, D3DCLEAR_TARGET, 0x00000000UL, 1.0f, 0))) return FALSE;
+
+    d3d_identity(&identity);
+    memset(&projection, 0, sizeof(projection));
+    {
+        float aspect = height > 0 ? (float)width / (float)height : 1.7777778f;
+        float f = 1.72f;
+        float nearPlane = 1.0f;
+        float farPlane = 20.0f;
+        projection.m[0][0] = f / aspect;
+        projection.m[1][1] = f;
+        projection.m[2][2] = farPlane / (farPlane - nearPlane);
+        projection.m[2][3] = 1.0f;
+        projection.m[3][2] = (-nearPlane * farPlane) / (farPlane - nearPlane);
+    }
+    setTransform(g_d3dDevice, D3DTS_WORLD, &identity);
+    setTransform(g_d3dDevice, D3DTS_VIEW, &identity);
+    setTransform(g_d3dDevice, D3DTS_PROJECTION, &projection);
+    setRenderState(g_d3dDevice, D3DRS_ZENABLE, FALSE);
+    setRenderState(g_d3dDevice, D3DRS_CULLMODE, D3DCULL_NONE);
+    setRenderState(g_d3dDevice, D3DRS_LIGHTING, FALSE);
+    setRenderState(g_d3dDevice, D3DRS_ALPHABLENDENABLE, TRUE);
+    setRenderState(g_d3dDevice, D3DRS_SRCBLEND, D3DBLEND_ONE);
+    setRenderState(g_d3dDevice, D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
+    setTextureStageState(g_d3dDevice, 0, D3DTSS_COLOROP, D3DTOP_MODULATE);
+    setTextureStageState(g_d3dDevice, 0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+    setTextureStageState(g_d3dDevice, 0, D3DTSS_COLORARG2, D3DTA_DIFFUSE);
+    setTextureStageState(g_d3dDevice, 0, D3DTSS_ALPHAOP, D3DTOP_MODULATE);
+    setTextureStageState(g_d3dDevice, 0, D3DTSS_ALPHAARG1, D3DTA_TEXTURE);
+    setTextureStageState(g_d3dDevice, 0, D3DTSS_ALPHAARG2, D3DTA_DIFFUSE);
+    setSamplerState(g_d3dDevice, 0, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
+    setSamplerState(g_d3dDevice, 0, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
+    setSamplerState(g_d3dDevice, 0, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+    setFVF(g_d3dDevice, D3DFVF_XYZ | D3DFVF_DIFFUSE | D3DFVF_TEX1);
+
+    total = coverflow_total_items();
+    if (total <= 0) return FALSE;
+    if (FAILED(beginScene(g_d3dDevice))) return FALSE;
+
+    for (order = 0; order < 7; ++order) {
+        INT slot = slots[order];
+        INT flat = g_coverflowIndex + slot;
+        HitResult hit;
+        LauncherItem* item;
+        float position = (float)slot + animationOffset;
+        float absPosition = float_abs(position);
+        float sign;
+        float t;
+        float cosValue;
+        float sinValue;
+        float centerX;
+        float centerY = 0.24f;
+        float centerZ;
+        float scale;
+        float halfWidth;
+        float halfHeight;
+        BYTE opacity;
+        DWORD color;
+        void* texture;
+        D3DVertexLite vertices[4];
+        INT vertexIndex;
+        float localX[4] = { -1.0f, 1.0f, -1.0f, 1.0f };
+        float localY[4] = { 1.0f, 1.0f, -1.0f, -1.0f };
+        float texU[4] = { 0.0f, 1.0f, 0.0f, 1.0f };
+        float texV[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
+
+        if (absPosition > 2.75f) continue;
+        while (flat < 0) flat += total;
+        while (flat >= total) flat -= total;
+        hit = coverflow_hit_from_index(flat);
+        if (!hit_valid(hit)) continue;
+        item = &g_sections[hit.section].items[hit.item];
+        if (!item->icon) continue;
+        texture = coverflow_d3d_texture(item->icon);
+        if (!texture) continue;
+
+        sign = position < 0.0f ? -1.0f : (position > 0.0f ? 1.0f : 0.0f);
+        t = float_min(absPosition, 1.0f);
+        cosValue = 1.0f - 0.50f * t;
+        sinValue = 0.86f * t * sign;
+        if (absPosition > 1.0f) {
+            float extra = float_min(absPosition - 1.0f, 1.5f);
+            cosValue -= 0.07f * extra;
+            sinValue += 0.05f * extra * sign;
+        }
+        if (absPosition <= 1.0f) {
+            centerX = sign * 1.48f * absPosition;
+        } else {
+            centerX = sign * (1.48f + 0.78f * (absPosition - 1.0f));
+        }
+        centerZ = 3.15f + 0.92f * absPosition;
+        scale = 1.0f - 0.10f * float_min(absPosition, 2.0f);
+        halfWidth = 0.92f * scale;
+        halfHeight = 0.92f * scale;
+        opacity = absPosition < 0.30f ? 255 :
+                  (absPosition < 1.30f ? 226 : 176);
+        color = ((DWORD)opacity << 24) | ((DWORD)opacity << 16) |
+                ((DWORD)opacity << 8) | (DWORD)opacity;
+
+        for (vertexIndex = 0; vertexIndex < 4; ++vertexIndex) {
+            float lx = localX[vertexIndex] * halfWidth;
+            float ly = localY[vertexIndex] * halfHeight;
+            float rotatedX = lx * cosValue;
+            float rotatedZ = -lx * sinValue;
+            vertices[vertexIndex].x = centerX + rotatedX;
+            vertices[vertexIndex].y = centerY + ly;
+            vertices[vertexIndex].z = centerZ + rotatedZ;
+            vertices[vertexIndex].color = color;
+            vertices[vertexIndex].u = texU[vertexIndex];
+            vertices[vertexIndex].v = texV[vertexIndex];
+        }
+
+        setTexture(g_d3dDevice, 0, texture);
+        drawPrimitiveUP(g_d3dDevice, D3DPT_TRIANGLESTRIP, 2,
+                        vertices, sizeof(D3DVertexLite));
+    }
+    endScene(g_d3dDevice);
+
+    result = getRenderTargetData(g_d3dDevice, g_d3dRenderTarget, g_d3dReadback);
+    if (FAILED(result)) return FALSE;
+    memset(&locked, 0, sizeof(locked));
+    result = lockSurface(g_d3dReadback, &locked, NULL, 0);
+    if (FAILED(result) || !locked.pBits) return FALSE;
+    {
+        INT row;
+        for (row = 0; row < height; ++row) {
+            BYTE* destination = g_coverflowFramePixels + (SIZE_T)row * (SIZE_T)width * 4;
+            BYTE* source = (BYTE*)locked.pBits + (SIZE_T)row * (SIZE_T)locked.Pitch;
+            memcpy(destination, source, (SIZE_T)width * 4);
+        }
+    }
+    unlockSurface(g_d3dReadback);
+
+    blend.BlendOp = AC_SRC_OVER;
+    blend.BlendFlags = 0;
+    blend.SourceConstantAlpha = 255;
+    blend.AlphaFormat = AC_SRC_ALPHA;
+    GdiAlphaBlend(target, 0, 0, width, height,
+                  g_coverflowFrameDc, 0, 0, width, height, blend);
+    return TRUE;
+}
+
 static void coverflow_bilinear_sample(const BYTE* source, INT stridePixels, INT size,
                                       INT fixedX, INT fixedY, BYTE* output) {
     INT x0 = int_clamp(fixedX >> 16, 0, size - 1);
