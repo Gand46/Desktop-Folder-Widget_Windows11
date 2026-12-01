@@ -2787,7 +2787,9 @@ static BOOL draw_coverflow_d3d(HDC target, INT width, INT height, float animatio
     D3DMatrixLite projection;
     INT total;
     INT order;
-    INT slots[7] = { -3, 3, -2, 2, -1, 1, 0 };
+    INT slots[9] = { -4, 4, -3, 3, -2, 2, -1, 1, 0 };
+    INT slotCount = g_config.coverflowExpanded ? 9 : 7;
+    INT slotStart = g_config.coverflowExpanded ? 0 : 2;
     D3DLockedRectLite locked;
     BLENDFUNCTION blend;
     HRESULT result;
@@ -2854,8 +2856,8 @@ static BOOL draw_coverflow_d3d(HDC target, INT width, INT height, float animatio
     if (total <= 0) return FALSE;
     if (FAILED(beginScene(g_d3dDevice))) return FALSE;
 
-    for (order = 0; order < 7; ++order) {
-        INT slot = slots[order];
+    for (order = 0; order < slotCount; ++order) {
+        INT slot = slots[slotStart + order];
         INT flat = g_coverflowIndex + slot;
         HitResult hit;
         LauncherItem* item;
@@ -2881,7 +2883,7 @@ static BOOL draw_coverflow_d3d(HDC target, INT width, INT height, float animatio
         float texU[4] = { 0.0f, 1.0f, 0.0f, 1.0f };
         float texV[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
 
-        if (absPosition > 2.75f) continue;
+        if (absPosition > (g_config.coverflowExpanded ? 4.25f : 2.75f)) continue;
         while (flat < 0) flat += total;
         while (flat >= total) flat -= total;
         hit = coverflow_hit_from_index(flat);
@@ -2900,13 +2902,23 @@ static BOOL draw_coverflow_d3d(HDC target, INT width, INT height, float animatio
             cosValue -= 0.07f * extra;
             sinValue += 0.05f * extra * sign;
         }
-        if (absPosition <= 1.0f) {
-            centerX = sign * 1.48f * absPosition;
+        if (g_config.coverflowExpanded) {
+            if (absPosition <= 1.0f) {
+                centerX = sign * 1.34f * absPosition;
+            } else {
+                centerX = sign * (1.34f + 0.58f * (absPosition - 1.0f));
+            }
+            centerZ = 3.22f + 0.74f * absPosition;
+            scale = 1.0f - 0.085f * float_min(absPosition, 3.5f);
         } else {
-            centerX = sign * (1.48f + 0.78f * (absPosition - 1.0f));
+            if (absPosition <= 1.0f) {
+                centerX = sign * 1.48f * absPosition;
+            } else {
+                centerX = sign * (1.48f + 0.78f * (absPosition - 1.0f));
+            }
+            centerZ = 3.15f + 0.92f * absPosition;
+            scale = 1.0f - 0.10f * float_min(absPosition, 2.0f);
         }
-        centerZ = 3.15f + 0.92f * absPosition;
-        scale = 1.0f - 0.10f * float_min(absPosition, 2.0f);
         halfWidth = 0.92f * scale;
         halfHeight = 0.92f * scale;
         opacity = absPosition < 0.30f ? 255 :
@@ -3229,6 +3241,7 @@ static void draw_edit_mode_frame(HDC target, INT width, INT height) {
 
 static void draw_coverflow_controls(HDC target, HWND hwnd,
                                     COLORREF label, COLORREF shadow) {
+    if (!g_config.coverflowShowControls) return;
     RECT left;
     RECT select;
     RECT right;
@@ -3894,10 +3907,12 @@ static INT coverflow_touch_command(HWND hwnd, POINT point) {
     RECT left;
     RECT select;
     RECT right;
-    coverflow_control_rects(hwnd, &left, &select, &right);
-    if (point_in_rect(&left, point)) return -1;
-    if (point_in_rect(&right, point)) return 1;
-    if (point_in_rect(&select, point)) return 2;
+    if (g_config.coverflowShowControls) {
+        coverflow_control_rects(hwnd, &left, &select, &right);
+        if (point_in_rect(&left, point)) return -1;
+        if (point_in_rect(&right, point)) return 1;
+        if (point_in_rect(&select, point)) return 2;
+    }
     {
         RECT client;
         INT third;
