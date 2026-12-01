@@ -3382,7 +3382,6 @@ static void draw_coverflow(HDC target, INT width, INT height,
     INT controlsTop;
     INT safeBottom;
     INT neighborTop;
-    INT index;
     HitResult selected;
     RECT leftControl;
     RECT selectControl;
