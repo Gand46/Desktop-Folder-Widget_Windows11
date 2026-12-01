@@ -1,4 +1,4 @@
-DESKTOP FOLDER WIDGET v0.9.0 — CONFIGURACIÓN TÁCTIL
+DESKTOP FOLDER WIDGET v0.10.0 — CONFIGURACIÓN TÁCTIL
 
 La configuración ahora se abre dentro del área útil de la pantalla y nunca usa un tamaño mayor que el monitor disponible.
 
@@ -26,7 +26,7 @@ CONSUMO
 La interfaz de configuración solo existe mientras está abierta. Al cerrarla, sus ventanas y fuentes se liberan. No se añadió un servicio, hilo, temporizador, WebView, .NET ni otro motor gráfico.
 
 
-COVERFLOW DIRECT3D v0.9.0
+COVERFLOW DIRECT3D v0.10.0
 - Diseño optimizado para pantallas 16:9.
 - Los controles inferiores se colocan dentro del área útil del monitor para evitar la barra de tareas.
 - Desliza izquierda/derecha para navegar; toca el centro o A para abrir.
@@ -41,3 +41,15 @@ MEJORAS COVERFLOW 0.9
 - El nombre de la aplicación seleccionada siempre aparece.
 - Los nombres anterior y siguiente aparecen de forma discreta.
 - Si Direct3D no puede inicializarse, se usa automáticamente el renderer por software.
+
+
+COVERFLOW 3D 0.10
+- Toca "3D ⋮" en la esquina superior izquierda para abrir las opciones.
+- "Show navigation controls" permite ocultar por completo los botones inferiores.
+- "Expanded 16:9 layout" muestra más carátulas y hasta cuatro títulos por cada lado.
+- "Cover reflections" activa un reflejo Direct3D con degradado de transparencia.
+- "Side application titles" oculta o muestra los títulos laterales.
+- "Deep 3D perspective" aumenta la profundidad y el ángulo de las carátulas.
+- Velocidad de animación: Fast / Smooth / Cinematic.
+- La carpeta del elemento seleccionado aparece en la esquina superior derecha.
+- Si está visible el botón táctil de edición, el nombre de carpeta deja espacio automáticamente.
