@@ -4020,6 +4020,20 @@ static void coverflow_move(INT delta) {
     }
 }
 
+static void coverflow_options_rect(HWND hwnd, RECT* rect) {
+    RECT client;
+    UINT dpi;
+    if (!rect) return;
+    memset(rect, 0, sizeof(*rect));
+    if (!hwnd || !GetClientRect(hwnd, &client)) return;
+    dpi = GetDpiForWindow(hwnd);
+    if (!dpi) dpi = 96;
+    rect->left = client.left + scale_px(16, dpi);
+    rect->top = client.top + scale_px(14, dpi);
+    rect->right = rect->left + scale_px(78, dpi);
+    rect->bottom = rect->top + scale_px(40, dpi);
+}
+
 static void coverflow_control_rects(HWND hwnd, RECT* left, RECT* select, RECT* right) {
     RECT client;
     UINT dpi;
@@ -4057,6 +4071,9 @@ static INT coverflow_touch_command(HWND hwnd, POINT point) {
     RECT left;
     RECT select;
     RECT right;
+    RECT options;
+    coverflow_options_rect(hwnd, &options);
+    if (point_in_rect(&options, point)) return 3;
     if (g_config.coverflowShowControls) {
         coverflow_control_rects(hwnd, &left, &select, &right);
         if (point_in_rect(&left, point)) return -1;
@@ -4095,6 +4112,12 @@ static void complete_coverflow_touch(HWND hwnd, POINT clientPoint) {
     } else if (command == 2) {
         selected = coverflow_selected_hit();
         if (hit_valid(selected)) launch_shortcut(selected);
+    } else if (command == 3) {
+        POINT screenPoint = clientPoint;
+        if (g_widget && IsWindow(g_widget)) {
+            ClientToScreen(g_widget, &screenPoint);
+            show_coverflow_options_menu(g_widget, screenPoint);
+        }
     }
 }
 
