@@ -1,65 +1,55 @@
-DESKTOP FOLDER WIDGET v0.8.0 — VALIDACIÓN TÉCNICA
+DESKTOP FOLDER WIDGET v0.9.0 — VALIDACIÓN TÉCNICA
 =================================================
 
 OBJETIVO
 --------
-Mejorar CoverFlow para pantallas handheld 16:9 manteniendo el widget nativo,
-transparente y de bajo consumo.
+Convertir CoverFlow en un renderer 3D real con animaciones suaves, mejorar la
+legibilidad de nombres y controles y conservar el bajo consumo del modo Grid.
 
-IMPLEMENTACIÓN VERIFICADA
--------------------------
-- Vista Grid conservada.
-- CoverFlow opcional con extracción de iconos a 256 px cuando el recurso lo permite.
-- Perspectiva 3D ligera por software para las carátulas laterales.
-- Filtrado bilineal implementado sobre DIB BGRA reutilizable.
-- Sin Direct3D, Direct2D, .NET, Electron, WebView ni motor de juego.
-- Los buffers gráficos son temporales y reutilizables; no hay una textura permanente por juego.
-- Los controles CoverFlow usan el área de trabajo del monitor y evitan la zona ocupada
-  por la barra de tareas.
-- Geometría del CoverFlow ajustada para formatos 16:9.
-- XInput continúa cargándose dinámicamente solo al activar CoverFlow.
-- El mando se ignora cuando otra aplicación o juego posee el primer plano.
-- Capa táctil casi invisible (alpha 1/255) únicamente durante CoverFlow.
+IMPLEMENTACIÓN
+--------------
+- C nativo Win32 x64, sin .NET, Electron, WebView ni CRT externa.
+- Grid conserva el renderer GDI original.
+- CoverFlow carga d3d9.dll dinámicamente mediante LoadLibraryW.
+- Direct3D no forma parte de la tabla de importaciones permanentes.
+- Las carátulas son quads 3D texturizados con coordenadas XYZ.
+- La proyección en perspectiva y la rotación Y se ejecutan en Direct3D.
+- Filtrado lineal de textura habilitado en GPU.
+- Caché GPU acotada a siete texturas de 256 x 256.
+- Renderer por software v0.8 conservado como fallback.
+- Transición smoothstep de aproximadamente 240 ms.
+- Temporizador de 16 ms solo mientras la transición está activa.
+- Sin bucle gráfico permanente de 60 FPS.
+- Nombres de aplicaciones siempre visibles en CoverFlow.
+- Nombres laterales discretos para anterior/siguiente.
+- Controles elevados respecto del borde seguro de la barra de tareas.
+- XInput continúa siendo opcional y dinámico.
 
-COMPILACIÓN DE REFERENCIA
--------------------------
+COMPILACIÓN
+-----------
 - Windows x64 Release.
-- MSVC /O1, /W4, /WX, C11.
-- Sin CRT externa (/Zl y /nodefaultlib).
-- Subsistema Windows GUI.
+- MSVC C11 /O1 /W4 /WX.
+- Clang static analysis.
+- /nodefaultlib.
+- _fltused definido localmente para conservar el ejecutable CRT-free al usar float.
 - UAC asInvoker.
 - DPI PerMonitorV2.
 - longPathAware.
-- ASLR de alta entropía y NX habilitados.
 
-IMPORTACIONES PERMANENTES
--------------------------
-1. KERNEL32.dll
-2. USER32.dll
-3. GDI32.dll
-4. SHELL32.dll
-5. OLE32.dll
-6. ADVAPI32.dll
+IMPORTACIONES PERMANENTES ESPERADAS
+-----------------------------------
+KERNEL32.dll
+USER32.dll
+GDI32.dll
+SHELL32.dll
+OLE32.dll
+ADVAPI32.dll
 
-XInput no aparece como importación permanente.
-
-MANIFIESTO
-----------
-- assemblyIdentity: 0.8.0.0
-- Arquitectura: amd64
-- UAC: asInvoker
-- DPI: PerMonitorV2
-- longPathAware: true
-- Se conserva /manifestuac:no para evitar la regresión SxS.
-
-INTEGRIDAD
-----------
-Los hashes exactos del ejecutable y del ZIP generado se incluyen en SHA256SUMS.txt
-de cada Release, ya que corresponden a los bytes concretos producidos por ese build.
+d3d9.dll se carga dinámicamente solo en CoverFlow.
+XInput se carga dinámicamente solo cuando está habilitado en CoverFlow.
 
 LÍMITE DE VALIDACIÓN
 --------------------
-La compilación, empaquetado, estructura PE, manifiesto e importaciones se verifican
-en GitHub Actions sobre Windows x64. Este entorno no dispone de una Legion Go S
-física; la calidad visual final, el tacto y el mando deben confirmarse en el equipo
-de destino.
+CI verifica compilación, análisis estático, PE, manifiesto, imports y empaquetado.
+La percepción final de profundidad, fluidez, calidad visual, touch y mando requiere
+validación física en la Legion Go S.
